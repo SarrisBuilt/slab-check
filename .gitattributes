@@ -1,0 +1,6 @@
+# The same bytes on every system, so that MANIFEST.sha256 also holds for a clone on Windows. Pictures are left as they are.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary

@@ -1,0 +1,12 @@
+{
+  "name": "slab-check",
+  "version": "2.0.0",
+  "description": "Self-hosted trading card pre-grader: a centering ruler and an approximate PSA estimate from your own photos, with your own AI keys and subscription CLIs side by side, any of their models and effort levels. No npm dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test"
+  }
+}

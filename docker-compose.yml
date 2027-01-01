@@ -1,0 +1,15 @@
+services:
+  slab-check:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # These win over .env: inside a container, 127.0.0.1 could not be reached from outside it.
+      HOST: 0.0.0.0
+      PORT: "3034"
+      DATA_DIR: /app/data
+    ports:
+      - "3034:3034"
+    volumes:
+      - ./data:/app/data

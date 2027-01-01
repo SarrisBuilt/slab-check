@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slab Check: check your cards before you send them</title>
+<meta name="description" content="Self-hosted trading card pre-grader. Measure centering for free in your browser, then get an approximate PSA estimate from your own photos with any AI you choose. Open source, MIT License.">
+<meta name="theme-color" content="#0a0a0d">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://slabcheck.sarrisbuilt.com/">
+<meta property="og:title" content="Slab Check: check your cards before you send them">
+<meta property="og:description" content="Self-hosted trading card pre-grader. Measure centering for free in your browser, then get an approximate PSA estimate from your own photos with any AI you choose.">
+<meta property="og:image" content="https://slabcheck.sarrisbuilt.com/images/ui-strip.jpg">
+<meta property="og:image:width" content="2560">
+<meta property="og:image:height" content="1440">
+<meta property="og:image:alt" content="Three Slab Check phone screens: a card's photos with the coverage bar, the centering ruler, and an approximate PSA estimate.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://slabcheck.sarrisbuilt.com/">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="./styles.css">
+<noscript><style>.panel[hidden],#sample-estimate[hidden]{display:block!important}.tabs,.copy,.card-toggle,.demo-hint{display:none!important}.noscript-note{display:block!important}</style></noscript>
+<script type="module" src="./app.js"></script>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#111114"/><g transform="translate(6.4 6.4) scale(.8)"><g fill="none" stroke="#92e393" stroke-width="4" stroke-linecap="round"><rect x="12" y="5" width="40" height="54" rx="7"/><rect x="21" y="25" width="22" height="25" rx="2.5" stroke-width="3"/><path d="M32 32v11M26.5 37.5h11" stroke-width="3"/></g><rect x="20" y="13" width="24" height="6" rx="2" fill="#92e393"/></g></svg>
+      <span>Slab Check</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#demo">Demo</a>
+      <a href="#features">Features</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#quickstart">Quickstart</a>
+    </nav>
+    <a class="btn btn-mint btn-small" href="https://github.com/SarrisBuilt/slab-check" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div class="hero-intro">
+        <p class="kicker">OPEN SOURCE · SELF-HOSTED · APPROXIMATE ONLY</p>
+        <h1 id="hero-title">Check your cards before you send them.</h1>
+        <p class="lede">Slab Check helps you decide which trading cards deserve a closer look before you pay for grading. Measure centering for free with a ruler in your browser, then, if you like, have the AI of your choice inspect your photos for an approximate PSA range. It is not affiliated with PSA, and it never predicts or guarantees a grade.</p>
+        <div class="cta-row">
+          <a class="btn btn-mint" href="#quickstart">Get started</a>
+          <a class="btn btn-line" href="https://github.com/SarrisBuilt/slab-check" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+        </div>
+      </div>
+
+      <div class="exhibit" id="demo" role="group" aria-label="PSA centering ceiling calculator demo">
+        <div class="ruler-frame">
+          <div class="presets" role="group" aria-label="Example cards">
+            <button type="button" data-preset="even" aria-pressed="true" disabled>Near even</button>
+            <button type="button" data-preset="front" aria-pressed="false" disabled>Front drifts</button>
+            <button type="button" data-preset="back" aria-pressed="false" disabled>Back drifts</button>
+            <button type="button" data-preset="worst" aria-pressed="false" disabled>Past 90/10</button>
+          </div>
+
+          <p class="demo-hint">Pick an example or move a slider. <span class="key-outer">Cyan</span> is the card's edge, <span class="key-inner">gold</span> is where its border ends.</p>
+          <p class="noscript-note" hidden>Static example shown. Enable JavaScript to move the borders yourself.</p>
+
+          <div class="sides">
+            <div class="side" role="group" aria-labelledby="side-front">
+              <h2 id="side-front">Front</h2>
+              <svg viewBox="-14 -14 278 378" aria-hidden="true">
+                <rect width="250" height="350" rx="11" fill="#5a70c2"/>
+                <g id="art-front" transform="translate(21.6 20.8)">
+                  <rect width="210" height="310" fill="#151a30"/>
+                  <rect x="10" y="10" width="190" height="26" rx="4" fill="#26305a"/>
+                  <text x="19" y="28" fill="#eef1ff" font-size="14" font-weight="700">Comet Drifter</text>
+                  <svg x="10" y="44" width="190" height="170" viewBox="0 0 190 170">
+                    <rect width="190" height="170" fill="#1d2b5c"/>
+                    <path d="M0 92h190v78H0z" fill="#24507a"/>
+                    <path d="M132 50L8 14l30 26L4 44l44 16-30 12z" fill="#f6b45f"/>
+                    <circle cx="134" cy="64" r="30" fill="#ff8d6b"/>
+                    <circle cx="126" cy="56" r="17" fill="#ffc9a3"/>
+                    <path d="M0 128q24-22 48 0t48 0 48 0 48 0v42H0z" fill="#2f9c95"/>
+                    <path d="M0 148q24-20 48 0t48 0 48 0 48 0v22H0z" fill="#61d3b4"/>
+                    <path d="M26 92h2v2h-2zM78 18h3v3h-3zM112 12h2v2h-2zM168 22h3v3h-3zM60 78h2v2h-2zM176 92h2v2h-2z" fill="#fff"/>
+                  </svg>
+                  <path d="M14 232h182M14 246h168M14 260h176M14 274h110" stroke="#5c6a9e" stroke-width="5"/>
+                  <text x="196" y="298" fill="#aab4dd" font-size="11" text-anchor="end">SAMPLE 07</text>
+                  <path class="guide-casing" d="M0-60v440M210-60v440M-60 0h340M-60 310h340"/>
+                  <path class="guide guide-inner" d="M0-60v440M210-60v440M-60 0h340M-60 310h340"/>
+                </g>
+                <path class="guide-casing" d="M0-14v378M250-14v378M-14 0h278M-14 350h278"/>
+                <path class="guide guide-outer" d="M0-14v378M250-14v378M-14 0h278M-14 350h278"/>
+              </svg>
+              <label class="dial"><span>Left / right</span><span class="dial-ratio" aria-hidden="true">54/46</span><input type="range" min="5" max="95" step="1" value="54" data-side="front" data-dial="lr" aria-label="Front: left / right border split" autocomplete="off" disabled></label>
+              <label class="dial"><span>Top / bottom</span><span class="dial-ratio" aria-hidden="true">52/48</span><input type="range" min="5" max="95" step="1" value="52" data-side="front" data-dial="tb" aria-label="Front: top / bottom border split" autocomplete="off" disabled></label>
+              <p class="side-limit">Front allows up to <strong id="limit-front">PSA 10</strong></p>
+            </div>
+            <div class="side" role="group" aria-labelledby="side-back">
+              <h2 id="side-back">Back</h2>
+              <svg viewBox="-14 -14 278 378" aria-hidden="true">
+                <rect width="250" height="350" rx="11" fill="#5a70c2"/>
+                <g id="art-back" transform="translate(24 22)">
+                  <rect width="210" height="310" fill="#151a30"/>
+                  <path d="M105 12l93 143-93 143L12 155zM105 52l67 103-67 103L38 155z" fill="none" stroke="#3d4b86" stroke-width="3"/>
+                  <path d="M105 84l13 58 46 13-46 13-13 58-13-58-46-13 46-13z" fill="#61d3b4"/>
+                  <path d="M105 124l31 31-31 31-31-31z" fill="#f6b45f"/>
+                  <path d="M12 12h34L12 64zM198 12h-34l34 52zM12 298h34l-34-52zM198 298h-34l34-52z" fill="#26305a"/>
+                  <path class="guide-casing" d="M0-60v440M210-60v440M-60 0h340M-60 310h340"/>
+                  <path class="guide guide-inner" d="M0-60v440M210-60v440M-60 0h340M-60 310h340"/>
+                </g>
+                <path class="guide-casing" d="M0-14v378M250-14v378M-14 0h278M-14 350h278"/>
+                <path class="guide guide-outer" d="M0-14v378M250-14v378M-14 0h278M-14 350h278"/>
+              </svg>
+              <label class="dial"><span>Left / right</span><span class="dial-ratio" aria-hidden="true">60/40</span><input type="range" min="5" max="95" step="1" value="60" data-side="back" data-dial="lr" aria-label="Back: left / right border split" autocomplete="off" disabled></label>
+              <label class="dial"><span>Top / bottom</span><span class="dial-ratio" aria-hidden="true">55/45</span><input type="range" min="5" max="95" step="1" value="55" data-side="back" data-dial="tb" aria-label="Back: top / bottom border split" autocomplete="off" disabled></label>
+              <p class="side-limit">Back allows up to <strong id="limit-back">PSA 10</strong></p>
+            </div>
+          </div>
+
+          <div class="verdict">
+            <div class="verdict-head">
+              <h2>PSA centering ceiling</h2>
+              <p class="verdict-grade" id="verdict-grade">Up to PSA 10</p>
+            </div>
+            <p class="verdict-why" id="verdict-why">Front and back are both inside the limits for a 10: 55/45 on the front, 75/25 on the back.</p>
+            <p class="verdict-warn" id="verdict-warn" hidden>Worse than 90/10: PSA may add an off-center (OC) qualifier.</p>
+          </div>
+        </div>
+        <p class="vh" id="demo-status" role="status"></p>
+
+        <div class="exhibit-caption">
+          <p>Made-up card, real limits: the same PSA centering table the app uses, worked out in your browser. Approximate, because PSA also weighs eye appeal.</p>
+          <button type="button" class="card-toggle" aria-expanded="false" aria-controls="sample-estimate">
+            <span>Preview sample estimate</span>
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+          </button>
+        </div>
+
+        <div id="sample-estimate" hidden>
+          <article class="report">
+            <h2>Sample · Approximate PSA Estimate</h2>
+            <p class="report-range" id="report-range">Approx. 8 - 9</p>
+            <p class="report-why" id="report-why">The weakest pillar decides. Here that is corners.</p>
+            <ul class="report-pillars">
+              <li><strong><span>Centering</span><span id="report-centering">9 - 10</span></strong><span id="report-measured">Measured: front 54/46 and 52/48, back 60/40 and 55/45.</span></li>
+              <li><strong><span>Corners</span><span>8 - 9</span></strong><span>Light whitening on the back top-right corner.</span></li>
+              <li><strong><span>Edges</span><span>9 - 10</span></strong><span>No chipping visible in these photos.</span></li>
+              <li><strong><span>Surface</span><span>9 - 10</span></strong><span>Clean under the lamp on the front. The back was not shot at an angle.</span></li>
+            </ul>
+            <div class="report-blind">
+              <h3>What Could Not Be Verified From These Photos</h3>
+              <ul>
+                <li>No angled back photo: scratches, scuffs and indentations on the back may not show.</li>
+                <li>No side or edge photo: dents, warping, creases and lifting layers may not show.</li>
+              </ul>
+            </div>
+            <p class="report-fine">Made-up findings for a made-up card. Centering follows the sliders above. The range is Slab Check's own rule of thumb, not a PSA grade.</p>
+          </article>
+        </div>
+      </div>
+
+      <ul class="proof">
+        <li>$0 centering ruler, no AI</li>
+        <li>Node 24 or Docker</li>
+        <li>MIT License</li>
+        <li>A range, never a guarantee</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <p class="kicker">WHAT'S INSIDE SLAB CHECK</p>
+      <h2 class="title" id="features-title">From your photos to an honest range.</h2>
+
+      <div class="bento">
+        <article class="cell cell-wide">
+          <h3>Centering is measured, not guessed</h3>
+          <p>Place the cyan line on the card's edge and the gold line where its border ends. The ruler works out left/right and top/bottom, and the best grade PSA's published centering limits still allow. That ceiling can only lower an estimate, never raise it. Straighten a tilted photo, zoom in with the magnifier, and nudge a line by one photo pixel.</p>
+          <ul class="slugs" aria-label="PSA centering limits, front and back">
+            <li>PSA 10: 55/45 front, 75/25 back</li>
+            <li>PSA 9: 60/40 front</li>
+            <li>PSA 8: 65/35 front</li>
+            <li>PSA 7: 70/30 front</li>
+            <li>PSA 6: 80/20 front</li>
+            <li>PSA 5 and 4: 85/15 front</li>
+            <li>PSA 3: 90/10 front</li>
+            <li class="slug-any">9 and below: 90/10 back</li>
+          </ul>
+          <p>Limits as of 2026-12-30, from <a href="https://www.psacard.com/gradingstandards" target="_blank" rel="noopener noreferrer">PSA's grading standards</a>. PSA calls them approximate. Borderless and full-art cards can be marked as such, and no ceiling applies to them.</p>
+          <figure class="shot">
+            <img src="./images/ui-strip.jpg" width="2560" height="1440" loading="lazy" alt="Three Slab Check phone screens with a made-up card. First, the card's front and back photos under a Photo Coverage bar at Thorough. Second, the centering ruler with cyan outer and gold inner lines, reading 58 / 42 left and right, 52 / 48 top and bottom, and up to PSA 9 for the front. Third, an approximate PSA estimate of 8 to 9 with a range for centering, corners, edges and surface, next to the box of what could not be verified and the PSA calibration log.">
+            <figcaption>Slab Check's mobile interface, with a made-up card and a made-up result. The panels on the right continue the third screen. <a href="./images/ui-strip.jpg">Open full size</a></figcaption>
+          </figure>
+        </article>
+
+        <article class="cell">
+          <h3>Up to 16 photos and a Photo Coverage bar</h3>
+          <p>A flat photo hides a lot. Add angled shots, a side view and corner close-ups, and the bar goes from Baseline to Standard to Thorough. More photos give more evidence, not a promise of a better grade.</p>
+        </article>
+        <article class="cell">
+          <h3>The weakest pillar decides</h3>
+          <p>Centering, corners, edges and surface each get their own range, and the lowest one sets the result. This is the app's own rule of thumb, not a PSA formula.</p>
+        </article>
+        <article class="cell">
+          <h3>No pinpoint 10 from thin evidence</h3>
+          <p>With only two flat photos, or with blur or glare, a single-number 9 or 10 is widened to a range. Every result is stamped "Approximate PSA Estimate".</p>
+        </article>
+        <article class="cell">
+          <h3>Blind spots are listed</h3>
+          <p>Each result has a "What Could Not Be Verified From These Photos" box, so you know what to check with the card in hand.</p>
+        </article>
+        <article class="cell cell-last">
+          <h3>A calibration log to keep it honest</h3>
+          <p>When a card comes back, enter the real PSA grade and see how close the estimate came. Run the same card on two models and compare: every result names the model and the effort that made it.</p>
+        </article>
+      </div>
+      <p class="footnote">This is about condition only. Before you submit, compare recent raw and graded sales and add up the grading fees.</p>
+    </div>
+  </section>
+
+  <section class="section" id="pricing" aria-labelledby="pricing-title">
+    <div class="wrap">
+      <p class="kicker">NO SLAB CHECK FEE · BRING ANY AI (OR NONE)</p>
+      <h2 class="title" id="pricing-title">$0 centering. Bring any AI provider.</h2>
+      <p class="intro">Adding cards, taking photos, measuring centering and seeing the PSA centering ceiling need <strong>no AI at all ($0)</strong>, and send nothing anywhere. AI is optional and does one job: <strong>inspecting your photos for an approximate range</strong>. Use your own Gemini, OpenAI or Anthropic key, any OpenAI-compatible server such as Ollama, LM Studio or OpenRouter, or a subscription you already have through the <code>agy</code>, <code>claude</code> or <code>codex</code> CLI.</p>
+      <p class="intro"><strong>One Settings dialog holds all of it.</strong> The Antigravity, Claude and Codex CLIs each show whether they are connected and have a switch, off by default. The four API and local server options are always listed too, marked Configured, Excluded or Not set, with a hint on what to change in <code>.env</code>. Then pick the active provider, its model and its effort.</p>
+
+      <div class="pricing-grid">
+        <div>
+          <!-- Explicit roles keep table semantics when rows become grids on small screens. -->
+          <table class="prices" role="table" aria-labelledby="pricing-title">
+            <thead class="vh" role="rowgroup">
+              <tr role="row"><th role="columnheader" scope="col">Provider</th><th role="columnheader" scope="col">Default model</th><th role="columnheader" scope="col">Rough cost per run</th></tr>
+            </thead>
+            <tbody role="rowgroup">
+              <tr role="row"><th role="rowheader" scope="row">Centering only (no AI)</th><td role="cell" class="unit">No key needed</td><td role="cell" class="cost">$0</td></tr>
+              <tr role="row"><th role="rowheader" scope="row">Ollama / LM Studio (local)</th><td role="cell" class="unit">Your own vision model</td><td role="cell" class="cost">$0 local</td></tr>
+              <tr role="row"><th role="rowheader" scope="row">Gemini API</th><td role="cell" class="unit">gemini-3.5-flash-lite</td><td role="cell" class="cost">~$0.01</td></tr>
+              <tr role="row"><th role="rowheader" scope="row">OpenAI API</th><td role="cell" class="unit">gpt-6-luna</td><td role="cell" class="cost">&lt; $0.01</td></tr>
+              <tr role="row"><th role="rowheader" scope="row">Anthropic API</th><td role="cell" class="unit">claude-sonnet-4-6</td><td role="cell" class="cost">~$0.03 to $0.10</td></tr>
+              <tr role="row"><th role="rowheader" scope="row">Antigravity / Claude / Codex CLI</th><td role="cell" class="unit">Helium / sonnet / gpt-6-astra</td><td role="cell" class="cost">Your plan</td></tr>
+            </tbody>
+          </table>
+          <p class="footnote">Estimates from public prices of 2026-12-30, at each default model. Dearer models and more effort cost more. Add your own models with <code>AI_MODELS</code> in <code>.env</code>.</p>
+          <p class="footnote">Subscription CLIs need Slab Check on local Node, not Docker. That runs natively on <strong>Windows (no WSL required), macOS, and Linux</strong>. Slab Check does not track how much of a subscription is used.</p>
+          <figure class="shot">
+            <img src="./images/settings-ui.png" width="1240" height="2028" loading="lazy" alt="The AI provider settings in Slab Check. The Antigravity, Claude and Codex CLIs are all connected, and only Claude is switched on. Below them, Anthropic API is configured, OpenAI API is excluded by a setting, and Gemini API and OpenAI-compatible / local server are not set, each with a hint. Claude CLI is the active provider, with a model and an effort level.">
+            <figcaption>The AI provider settings. <a href="./images/settings-ui.png">Open full size</a></figcaption>
+          </figure>
+        </div>
+        <aside class="cap" aria-labelledby="cap-title">
+          <h3 id="cap-title">Built-in monthly spend guard</h3>
+          <p><code>MONTHLY_BUDGET_USD</code> is $10 by default. Before every API request, Slab Check reserves the estimated cost in its local database, and it stops sending when the month would go over.</p>
+          <p>A model without a known price counts at a high estimate. For a free local server, set <code>AI_COST_PER_EVAL_USD=0</code>.</p>
+          <p class="caveat">The guard is a careful local estimate, not a bill. It cannot see other uses of your key and does not cover subscriptions, so set a limit in your provider's console as well. A subscription never falls back to an API key: turn off the provider in use, and runs pause until you pick another.</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="quickstart" aria-labelledby="quickstart-title">
+    <div class="wrap quick-grid">
+      <div class="quick-head">
+        <p class="kicker">SELF-HOSTED QUICKSTART</p>
+        <h2 class="title" id="quickstart-title">Zero npm dependencies. Just Node 24 or Docker.</h2>
+        <p class="intro">Clone the <a href="https://github.com/SarrisBuilt/slab-check" target="_blank" rel="noopener noreferrer">GitHub repo</a> and start it. The centering ruler works right away, and adding an AI provider is completely optional. The Node setup runs natively on <strong>Windows (no WSL required), macOS, and Linux</strong>.</p>
+      </div>
+
+      <div class="terminal">
+        <div class="tabs" role="tablist" aria-label="Setup options">
+          <button type="button" role="tab" id="tab-node" aria-controls="panel-node" aria-selected="true">Node 24+</button>
+          <button type="button" role="tab" id="tab-docker" aria-controls="panel-docker" aria-selected="false" tabindex="-1">Docker</button>
+          <button type="button" role="tab" id="tab-phone" aria-controls="panel-phone" aria-selected="false" tabindex="-1">On your phone</button>
+        </div>
+
+        <div class="panel" role="tabpanel" id="panel-node" aria-labelledby="tab-node">
+          <p class="panel-label">No npm install step. Runs natively on Windows (no WSL required), macOS, and Linux, subscription CLIs included. In the Windows Command Prompt, type <code>copy</code> instead of <code>cp</code>.</p>
+          <div class="code">
+            <div class="code-bar"><span>1. Clone and create .env</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> clone commands</span></button></div>
+<pre tabindex="0"><code>git clone https://github.com/SarrisBuilt/slab-check.git
+cd slab-check
+cp .env.example .env</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-bar"><span>2. Start</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> start command</span></button></div>
+<pre tabindex="0"><code>npm start</code></pre>
+          </div>
+          <p class="panel-note">Open <code>http://localhost:3034</code>. Listens on loopback (127.0.0.1) only by default.</p>
+          <p class="panel-note">For the AI inspection, turn on a signed-in subscription CLI under Settings, or add an API key to <code>.env</code> and restart.</p>
+        </div>
+
+        <div class="panel" role="tabpanel" id="panel-docker" aria-labelledby="tab-docker" hidden>
+          <p class="panel-label">Docker is for the ruler, API keys and AI servers. The image does not contain the subscription CLIs or your sign-in, so take the Node setup for those.</p>
+          <div class="code">
+            <div class="code-bar"><span>1. Clone and create .env</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> Docker clone commands</span></button></div>
+<pre tabindex="0"><code>git clone https://github.com/SarrisBuilt/slab-check.git
+cd slab-check
+cp .env.example .env</code></pre>
+          </div>
+          <p class="panel-label">A container listens on the network, so Slab Check asks for a password and a list of allowed addresses before it starts.</p>
+          <div class="code">
+            <div class="code-bar"><span>2. Set these in .env</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> Docker .env settings</span></button></div>
+<pre tabindex="0"><code>APP_PASSWORD=choose-a-strong-password
+ALLOWED_HOSTS=localhost:3034</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-bar"><span>3. Start</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> Docker start commands</span></button></div>
+<pre tabindex="0"><code>mkdir -p data
+docker compose up -d --build</code></pre>
+          </div>
+          <p class="panel-note">Open <code>http://localhost:3034</code>. If the container cannot write to <code>./data</code>, run <code>sudo chown 1000:1000 data</code>.</p>
+        </div>
+
+        <div class="panel" role="tabpanel" id="panel-phone" aria-labelledby="tab-phone" hidden>
+          <p class="panel-label">Keep Slab Check on loopback with the Node setup, and let a proxy on the same machine handle HTTPS. Then add it to your home screen from the browser menu.</p>
+          <div class="code">
+            <div class="code-bar"><span>Private HTTPS (recommended), in .env</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> HTTPS proxy .env settings</span></button></div>
+<pre tabindex="0"><code>HOST=127.0.0.1
+TRUST_PROXY=1
+APP_PASSWORD=choose-a-strong-password
+ALLOWED_HOSTS=cards.example.com</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-bar"><span>Tailscale Serve</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> Tailscale command</span></button></div>
+<pre tabindex="0"><code>tailscale serve --bg 3034</code></pre>
+          </div>
+          <p class="panel-label">Put the address you open on your phone in <code>ALLOWED_HOSTS</code>. For Tailscale, that is your <code>.ts.net</code> name. Caddy and nginx work too.</p>
+          <div class="code">
+            <div class="code-bar"><span>Or trusted home Wi-Fi (plain HTTP), in .env</span><button type="button" class="copy"><span class="copy-text">Copy</span><span class="vh"> home Wi-Fi .env settings</span></button></div>
+<pre tabindex="0"><code>HOST=192.168.1.50
+APP_PASSWORD=choose-a-strong-password</code></pre>
+          </div>
+          <p class="panel-note">Use your computer's own network address, then open <code>http://192.168.1.50:3034</code>. The camera buttons work over plain HTTP, but the traffic is not encrypted (see <a href="https://github.com/SarrisBuilt/slab-check#on-your-phone" target="_blank" rel="noopener noreferrer">README</a>).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-privacy" id="privacy" aria-labelledby="privacy-title">
+    <div class="wrap">
+      <h2 class="vh" id="privacy-title">Privacy and security</h2>
+      <div class="privacy-grid">
+        <div>
+          <h3>Your photos stay home</h3>
+          <p>Photos and the SQLite database live in <code>./data</code> on your own machine. Zero analytics, zero servers in between. The browser redraws each photo before the upload, which drops its GPS location.</p>
+        </div>
+        <div>
+          <h3>Sent only when you run it</h3>
+          <p>An evaluation sends that card's photos, details and measured centering to the provider you chose, or to your CLI, which passes them to its own. Your notes and the calibration log are never sent.</p>
+        </div>
+        <div>
+          <h3>Closed by default</h3>
+          <p>As soon as other devices can reach it, Slab Check needs a password. API keys are read from <code>.env</code> only, go only to their own provider, and are never passed to a subscription CLI.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-row">
+      <p class="footer-brand">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#111114"/><g transform="translate(6.4 6.4) scale(.8)"><g fill="none" stroke="#92e393" stroke-width="4" stroke-linecap="round"><rect x="12" y="5" width="40" height="54" rx="7"/><rect x="21" y="25" width="22" height="25" rx="2.5" stroke-width="3"/><path d="M32 32v11M26.5 37.5h11" stroke-width="3"/></g><rect x="20" y="13" width="24" height="6" rx="2" fill="#92e393"/></g></svg>
+        <span>Slab Check · MIT License</span>
+      </p>
+      <p class="footer-links">
+        <a href="https://github.com/SarrisBuilt/slab-check" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/SarrisBuilt/slab-check#ai-inspection-bring-your-own-key" target="_blank" rel="noopener noreferrer">AI Setup Docs</a>
+      </p>
+    </div>
+    <p class="footer-quiet">PSA is a trademark of its owner, named here only to describe its public grading scale. Slab Check is not affiliated with, endorsed by or connected to PSA, Google, OpenAI or Anthropic. Its results are approximate, made from photos, and are not grading, appraisal or financial advice.</p>
+  </div>
+</footer>
+
+<p class="vh" id="copy-status" role="status"></p>
+</body>
+</html>

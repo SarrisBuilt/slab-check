@@ -1,0 +1,26 @@
+# The whole test suite on the three systems Slab Check runs on. Every API and CLI in it is a stand-in, so it needs no key and no sign-in.
+name: CI
+on:
+  push:
+    branches: [main, "ci/*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Every tracked file is listed once with its right sum, and nothing else is listed.
+      - name: Verify MANIFEST.sha256
+        run: |
+          node -e "const fs=require('fs'),listed=fs.readFileSync('MANIFEST.sha256','utf8').trim().split(/\r?\n/).map(l=>l.split('  ')),names=listed.map(l=>l[1]),tracked=require('child_process').execFileSync('git',['ls-files'],{encoding:'utf8'}).trim().split(/\r?\n/).filter(f=>f!=='MANIFEST.sha256'),sum=f=>require('crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex');const bad=[...tracked.filter(f=>!names.includes(f)).map(f=>'not listed: '+f),...names.filter((f,i)=>names.indexOf(f)!==i).map(f=>'listed twice: '+f),...names.filter(f=>!tracked.includes(f)).map(f=>'not tracked: '+f),...listed.filter(l=>tracked.includes(l[1])&&sum(l[1])!==l[0]).map(l=>'wrong sum: '+l[1])];if(bad.length)throw new Error(bad.join(', '));console.log(names.length+' files match')"
+      - run: npm test
