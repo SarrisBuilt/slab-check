@@ -5,9 +5,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../src/db.mjs';
-import { AI_BADGE, billingNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '../public/status.js';
+import { AI_BADGE, MODEL_EXAMPLE, billingNote, customNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '../public/status.js';
 import { EMAIL, PLAY, codexSignIn, stub, usage } from '../support/cli-stubs.mjs';
-import { KEY, WINDOWS, chatReply, fakeFetch, geminiReply, serve, tempDir, until, visionAnswer } from '../support/helpers.mjs';
+import { KEY, WINDOWS, anthropicReply, chatReply, fakeFetch, geminiReply, serve, tempDir, until, visionAnswer } from '../support/helpers.mjs';
 
 const CLIS = ['agy', 'claude', 'codex'];
 /** All three programs, signed in, with the settings that lead to them. */
@@ -214,11 +214,18 @@ const AI = { state: 'ready', provider: 'claude', label: 'Claude CLI', model: 'a'
 test('the page asks for what was picked on it, as long as that is on offer, and never moves to another provider', () => {
   const what = (saved, ai = AI) => { const { ready, provider, model, effort } = pickRoute(ai, saved); return [ready, provider, model, effort]; };
   assert.deepEqual(what({}), [true, 'claude', 'a', 'low']); assert.deepEqual(what({ provider: 'gemini' }), [true, 'gemini', 'g', 'high']); assert.deepEqual(what({ provider: 'claude', model: 'b' }), [true, 'claude', 'b', 'high']); assert.deepEqual(what({ provider: 'claude', model: 'b', effort: 'low' }), [true, 'claude', 'b', 'low']);
-  assert.deepEqual(what({ provider: 'claude', model: 'c', effort: 'low' }), [true, 'claude', 'c', null]); assert.deepEqual(what({ provider: 'claude', model: 'gone', effort: 'max' }), [true, 'claude', 'a', 'low']);
+  assert.deepEqual(what({ provider: 'claude', model: 'c', effort: 'low' }), [true, 'claude', 'c', null]); assert.deepEqual(what({ provider: 'claude', model: '', effort: 'high' }), [true, 'claude', 'a', 'high']); assert.deepEqual(what({ provider: 'claude', model: 'gone', effort: 'high' }), [false, 'claude', null, null]); // not "a" instead
   assert.deepEqual(what({ provider: 'claude', effort: 'high' }), [true, 'claude', 'a', 'high']); const off = { ...AI, routes: AI.routes.slice(1) }; assert.deepEqual(what({ provider: 'claude', model: 'b' }, off).slice(0, 2), [false, 'claude']); assert.match(pickRoute(off, { provider: 'claude' }).error, /turned off or not set up any more/); assert.equal(pickRoute({ ...off, state: 'paused', error: 'Claude CLI is turned off.' }, {}).error, 'Claude CLI is turned off.');
   const asleep = { ...AI, routes: [{ ...AI.routes[0], state: 'paused', error: 'Not signed in.', models: [] }, AI.routes[1]] }; assert.deepEqual([pickRoute(asleep, {}).ready, pickRoute(asleep, {}).error], [false, 'Not signed in.']);
   const missing = { ...AI, routes: [{ ...AI.routes[0], model: 'gone' }] }; assert.deepEqual(what({}, missing), [false, 'claude', null, null]); assert.deepEqual(what({ provider: 'claude', model: 'b' }, missing), [true, 'claude', 'b', 'high']); assert.deepEqual(pickRoute({ state: 'disabled', provider: null, error: 'Off.', routes: [] }, {}).error, 'Off.');
   assert.deepEqual([modelOf({ model: 'opus', effort: 'max' }), modelOf({ model: 'haiku', effort: null }), modelOf({ model: 'x', effort: 'default' })], ['opus (max)', 'haiku', 'x']);
+});
+test('a model that was picked and is gone blocks the next run, and no other one takes its place', () => {
+  const esc = (s) => String(s), budget = { spent_usd: 0, limit_usd: 10 };
+  for (const [saved, label] of [[{ provider: 'claude', model: 'gone', effort: 'max' }, 'Claude CLI'], [{ provider: 'gemini', model: 'gone' }, 'Gemini API'], [{ model: 'gone' }, 'Claude CLI']]) { // the last one: picked for the default provider
+    const pick = pickRoute(AI, saved), words = `${label} does not offer the model "gone". Pick another one.`; assert.deepEqual([pick.ready, pick.model, pick.effort, pick.error, pick.route.label], [false, null, null, words, label]); assert.ok(statusHtml({ ai: AI, budget }, esc, saved).includes(`<span class="ai paused">${words}</span>`));
+  }
+  assert.equal(pickRoute(AI, { provider: 'gemini', model: 'g' }).ready, true);
 });
 test('the page says who answers, and plainly that a subscription is not tracked here', () => {
   const esc = (s) => String(s).replaceAll('<', '&lt;'), budget = { spent_usd: 1.5, limit_usd: 10 }, html = (saved, b = budget) => statusHtml({ ai: { ...AI, routes: [{ ...AI.routes[0], models: [MODEL('<a>', [])], model: '<a>' }, AI.routes[1]] }, budget: b }, esc, saved);
@@ -265,6 +272,102 @@ test('an old or made-up page that asks for a provider shown as disabled is turne
   // A key that .env leaves out later on pauses the default that was saved with it, also by AI_MODE.
   const dataDir = tempDir(t), keys = { ...p.env, GEMINI_API_KEY: KEY }, first = await serve(t, { dataDir, env: keys }), d = await first.readyCard(); await save(first, { default: { provider: 'gemini' } });
   const later = await serve(t, { dataDir, env: { ...keys, AI_MODE: 'subscription', AI_SUB_PROVIDERS: 'claude' } }), { ai } = await read(later); assert.deepEqual([ai.state, ai.provider], ['paused', 'gemini']); assert.match(ai.error, /excluded by \.env/); const r = await later.evaluate(d.id); assert.deepEqual([r.status, r.body.code, later.fetchImpl.calls.length, p.asked()], [503, 'provider_off', 0, [0, 0, 0]]);
+});
+
+// ---- models that are added in Settings ----
+const SAVED = (a, p = 'gemini') => a.db.getSetting(`ai_api_models:${p}`), offered = (ai, p = 'gemini') => ai.routes.find((r) => r.provider === p).models.map((m) => m.id), KEYS = { GEMINI_API_KEY: KEY, OPENAI_API_KEY: KEY, ANTHROPIC_API_KEY: KEY, AI_BASE_URL: 'http://127.0.0.1:1/v1', COMPATIBLE_MODEL: 'own' }, ALL = { ...KEYS, AI_API_PROVIDERS: 'gemini,openai,anthropic,local' };
+const NO_MODEL = [400, 'That model is not available for the current AI provider.'];
+test('a model added in Settings is the default at once and after a restart, runs, and is paid for at the high estimate', async (t) => {
+  const reply = (url) => (url.includes('google') ? geminiReply() : url.includes('anthropic') ? anthropicReply() : chatReply()), dear = 1000 * 10 + 600 * 50;
+  for (const [provider, id] of [['gemini', 'gemini-2.5-pro'], ['openai', 'ft:gpt-5.4:me'], ['anthropic', 'claude-opus-4-6'], ['openai-compatible', 'provider/vision:free']]) {
+    const dataDir = tempDir(t), a = await serve(t, { dataDir, env: ALL, fetchImpl: fakeFetch(reply) }), c = await a.readyCard(); const early = await a.evaluate(c.id, { provider, model: id }); assert.deepEqual([early.status, early.body.error], NO_MODEL);
+    const r = await save(a, { api_models: { [provider]: { add: id } }, default: { provider, model: id } }); assert.equal(r.status, 200, r.text); assert.deepEqual([r.body.ai.state, r.body.ai.provider, r.body.ai.model, r.body.ai.effort, offered(r.body.ai, provider).at(-1), SAVED(a, provider)], ['ready', provider, id, 'default', id, JSON.stringify([id])]);
+    assert.deepEqual(r.body.ai.routes.flatMap((x) => x.models.filter((m) => m.source === 'settings').map((m) => [x.provider, m.id])), [[provider, id]]); // and with nobody else
+    const b = await serve(t, { dataDir, env: ALL, fetchImpl: fakeFetch(reply) }), e = await run(b, c); assert.deepEqual([e.status, e.provider, e.model, e.effort], ['done', provider, id, 'default'], e.error); const { url, body } = b.fetchImpl.calls[0]; if (provider === 'gemini') assert.ok(url.endsWith(`/models/${id}:generateContent`)); else assert.equal(body.model, id);
+    const spent = b.db.get('SELECT * FROM spend_events'); assert.deepEqual([spent.model, spent.status, Math.round(spent.actual_usd * 1e6)], [id, 'settled', dear]); const other = await b.evaluate(c.id, { provider, model: 'not-added' }); assert.deepEqual([other.status, other.body.error], NO_MODEL);
+  }
+});
+test('the one price for an own server counts for a model added in Settings too, also when it is 0', async (t) => {
+  for (const price of [0, 0.02]) {
+    const a = await serve(t, { env: { AI_BASE_URL: KEYS.AI_BASE_URL, AI_MODEL: 'own', AI_COST_PER_EVAL_USD: String(price) }, monthlyBudgetUsd: 0.03, fetchImpl: fakeFetch(() => chatReply()) }), c = await a.readyCard(); await save(a, { api_models: { 'openai-compatible': { add: 'llama3.2-vision:11b' } } });
+    assert.equal((await state(a)).model, 'own'); const e = await run(a, c, { model: 'llama3.2-vision:11b' }); assert.deepEqual([e.status, e.model], ['done', 'llama3.2-vision:11b'], e.error); const s = a.db.get('SELECT est_usd, actual_usd FROM spend_events'); assert.deepEqual([s.est_usd, s.actual_usd], [price, price]);
+  }
+});
+test('a model ID for gemini stays one piece of the address, and one that would not is turned away before anything is sent', async (t) => {
+  const a = await serve(t), c = await a.readyCard(), before = a.db.allSettings();
+  for (const id of ['a%2Fb', 'a%3Ab', '%2e%2e', '..', '.', '../x', 'a/b', 'a:b', 'a\\b', 'a b', ' a', 'a ', 'a\nb', 'a\u0000b', '-a', 'a?b', 'a#b', '', 'x'.repeat(121)]) { const r = await save(a, { api_models: { gemini: { add: id } }, default: { provider: 'gemini', model: id } }); assert.deepEqual([r.status, r.body.code], [400, 'bad_model'], JSON.stringify(id)); if (id.length > 2) assert.ok(!r.body.error.includes(id)); const e = await a.evaluate(c.id, { model: id || '..' }); assert.equal(e.status, 400); }
+  assert.deepEqual([a.db.allSettings(), a.fetchImpl.calls.length], [before, 0]);
+  for (const id of ['gemini-2.5-pro', 'A_b.c-1']) { await save(a, { api_models: { gemini: { add: id } } }); assert.equal((await run(a, c, { model: id })).status, 'done'); const { pathname, search, hash } = new URL(a.fetchImpl.calls.at(-1).url); assert.deepEqual([pathname.split('/'), search, hash], [['', 'v1beta', 'models', `${id}:generateContent`], '', '']); }
+});
+test('a change with models in it is kept as a whole or not at all', async (t) => {
+  const p = programs(t), a = await serve(t, { env: { ...p.env, ...ALL } }); await save(a, { api_models: { gemini: { add: 'first' } }, default: { provider: 'gemini', model: 'first' } }); const before = a.db.allSettings();
+  for (const [wanted, code] of [[{ provider: 'gemini', model: 'nope' }, 'bad_model'], [{ provider: 'gemini', model: 'new', effort: 'high' }, 'bad_effort'], [{ provider: 'gemini', model: 'first' }, 'bad_model'], [{ provider: 'claude' }, 'provider_off'], [{ provider: 'openai', model: 'new' }, 'bad_model']]) {
+    const r = await save(a, { subscriptions: { codex: true }, api_models: { gemini: { remove: 'first', add: 'new' } }, default: wanted }); assert.deepEqual([r.status, r.body.code], [400, code], JSON.stringify(wanted)); assert.deepEqual(a.db.allSettings(), before);
+  }
+  assert.equal((await save(a, { api_models: { gemini: { add: 'new' }, openai: { remove: 'gone' } } })).status, 400); assert.deepEqual(a.db.allSettings(), before); // one provider is right, the other is not
+  const all = await Promise.all(['a', 'b', 'c'].map((id) => save(a, { api_models: { openai: { add: id } } }))); assert.deepEqual([all.map((r) => r.status), JSON.parse(SAVED(a, 'openai')).sort()], [[200, 200, 200], ['a', 'b', 'c']]); // at the same time
+});
+test('at the limit of 50 a model that is there already is fine, and a new one is not', async (t) => {
+  const env = { GEMINI_API_KEY: KEY, AI_MODELS: Array.from({ length: 46 }, (_, i) => `m${i}`).join() }, a = await serve(t, { env }), add = (id, more) => save(a, { api_models: { gemini: { add: id, ...more } } }); for (const id of ['s1', 's2']) assert.equal((await add(id)).status, 200); assert.equal(offered(await state(a)).length, 50); const before = SAVED(a);
+  for (const id of ['s1', 'm0', 'gemini-3.8-flash']) { const r = await save(a, { api_models: { gemini: { add: id } }, default: { provider: 'gemini', model: id } }); assert.deepEqual([r.status, r.body.ai.model, SAVED(a)], [200, id, before]); }
+  const r = await add('s3'); assert.deepEqual([r.status, r.body.code, SAVED(a)], [400, 'bad_model', before]); assert.match(r.body.error, /50 models/);
+  assert.equal((await add('s3', { remove: 's1' })).status, 200); assert.equal(SAVED(a), '["s2","s3"]'); // the one that goes makes room first
+});
+test('what is not a change to the models of an API provider that is on is refused, and changes nothing', async (t) => {
+  const p = programs(t), a = await serve(t, { env: { ...p.env, GEMINI_API_KEY: KEY, GEMINI_MODELS: 'from-env', OPENAI_API_KEY: KEY, AI_API_PROVIDERS: 'gemini,local', AI_BASE_URL: 'http://user:x@10.1.2.3/v1', COMPATIBLE_MODEL: 'own', AI_SUB_PROVIDERS: 'claude' } }); await save(a, { api_models: { gemini: { add: 'mine' } } }); const before = a.db.allSettings();
+  for (const api_models of [null, [], 'gemini', 5, { gemini: null }, { gemini: 'x' }, { gemini: [] }, { gemini: ['x'] }, { gemini: {} }, { gemini: { add: 5 } }, { gemini: { add: null } }, { gemini: { add: ['x'] } }, { gemini: { remove: {} } }, { gemini: { add: 'x', remove: null } }, { gemini: { add: 'x', more: 'y' } }, { gemini: { set: 'x' } }, { grok: { add: 'x' } }, { constructor: { add: 'x' } }, JSON.parse('{"__proto__":{"add":"x"}}'), JSON.parse('{"gemini":{"__proto__":"x"}}'),
+    ...CLIS.map((c) => ({ [c]: { add: 'x' } })), { gemini: { add: 'x' }, claude: { add: 'x' } }, { openai: { add: 'x' } }, { anthropic: { add: 'x' } }, { 'openai-compatible': { add: 'x' } }, { 'openai-compatible': { remove: 'own' } }, { gemini: { remove: 'gemini-3.8-flash' } }, { gemini: { remove: 'from-env' } }, { gemini: { remove: 'gone' } }, { gemini: { remove: '' } }, { gemini: { remove: 'gone', add: 'x' } }]) { const r = await save(a, { api_models }); assert.equal(r.status, 400, JSON.stringify(api_models)); assert.deepEqual(a.db.allSettings(), before, JSON.stringify(api_models)); }
+  assert.match((await save(a, { api_models: { openai: { add: 'x' } } })).body.error, /excluded by \.env/); assert.equal((await save(a, { api_models: {} })).status, 200); assert.deepEqual(a.db.allSettings(), before);
+});
+test('what is saved about models and cannot be read counts as nothing, and the rest of it still works', async (t) => {
+  const a = await serve(t), usual = offered(await state(a)); for (const bad of ['{', '', 'null', '5', '"x"', '{"a":1}', '[5,null,"a b","..","a/b","-x",["y"]]']) { a.db.setSetting('ai_api_models:gemini', bad); assert.deepEqual(offered(await state(a)), usual, bad); }
+  a.db.setSetting('ai_api_models:gemini', '["ok","a%2Fb","ok"]'); assert.deepEqual(offered(await state(a)), [...usual, 'ok']); await save(a, { api_models: { gemini: { add: 'new' } } }); assert.equal(SAVED(a), '["ok","new"]');
+});
+test('a default that is removed pauses the app until somebody picks another one, in the same change or later', async (t) => {
+  const dataDir = tempDir(t), a = await serve(t, { dataDir }), c = await a.readyCard(), use = (id) => save(a, { api_models: { gemini: { add: id } }, default: { provider: 'gemini', model: id } }); await use('mine'); const chosen = a.db.getSetting('ai_default'); await save(a, { api_models: { gemini: { add: 'other' } } });
+  const gone = await save(a, { api_models: { gemini: { remove: 'mine' } } }); assert.deepEqual([gone.status, gone.body.ai.state, gone.body.ai.model, a.db.getSetting('ai_default')], [200, 'paused', 'mine', chosen]); assert.match(gone.body.ai.error, /does not offer the model "mine"/);
+  for (const b of [a, await serve(t, { dataDir })]) { const ai = await state(b), r = await b.evaluate(c.id); assert.deepEqual([ai.state, pickRoute(ai, {}).ready, r.status, r.body.error, b.fetchImpl.calls.length], ['paused', false, ...NO_MODEL, 0]); }
+  await use('mine'); const swap = await save(a, { api_models: { gemini: { remove: 'mine' } }, default: { provider: 'gemini', model: 'other' } }); assert.deepEqual([swap.status, swap.body.ai.state, swap.body.ai.model, SAVED(a)], [200, 'ready', 'other', '["other"]']);
+  const both = await save(a, { api_models: { gemini: { remove: 'other', add: 'third' } }, default: { provider: 'gemini', model: 'third' } }); assert.deepEqual([both.status, both.body.ai.model, SAVED(a)], [200, 'third', '["third"]']);
+  assert.deepEqual([pickRoute(both.body.ai, { provider: 'gemini', model: 'other' }).ready, pickRoute(both.body.ai, {}).model], [false, 'third']); // another browser that had picked the one that is gone
+});
+test('a model that another session removes blocks the next run here, until another one is picked', async (t) => {
+  const a = await serve(t), c = await a.readyCard(), mine = { provider: 'gemini', model: 'mine' }; await save(a, { api_models: { gemini: { add: 'mine' } } }); assert.equal(pickRoute(await state(a), mine).ready, true); // what this browser remembers
+  await save(a, { api_models: { gemini: { remove: 'mine' } } }); const ai = await state(a), pick = pickRoute(ai, mine); assert.deepEqual([ai.state, pick.ready, pick.model, pick.error], ['ready', false, null, 'Gemini API does not offer the model "mine". Pick another one.']); // the default is fine, and is still not used instead
+  const stale = await a.evaluate(c.id, mine); assert.deepEqual([stale.status, stale.body.error, (await a.card(c.id)).evaluations, a.fetchImpl.calls.length], [...NO_MODEL, [], 0]); // a page that has not noticed yet
+  const { ready, provider, model, effort } = pickRoute(ai, { provider: 'gemini', model: 'gemini-3.8-flash' }); assert.equal(ready, true); assert.deepEqual([(await run(a, c, { provider, model, effort })).model, a.fetchImpl.calls.length], ['gemini-3.8-flash', 1]);
+});
+test('removing a model in Settings keeps what this browser picked, so the next run is blocked and does not go to the default', async (t) => {
+  const a = await serve(t); await save(a, { api_models: { gemini: { add: 'mine' } } }); const before = await state(a); assert.notEqual(before.model, 'mine');
+  // The page's own functions, as they are in app.js, with this server behind them and nothing on screen.
+  const lines = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').split(/\r?\n/);
+  const own = (name) => { const from = lines.findIndex((l) => new RegExp(`^(async )?(function|const) ${name}\\b`).test(l)); assert.ok(from >= 0, name); const to = /[;}]$/.test(lines[from]) ? from : lines.findIndex((l, i) => i > from && l.startsWith('}')); return lines.slice(from, to + 1).join('\n'); };
+  const stored = JSON.stringify({ provider: 'gemini', models: { gemini: { model: 'mine' } } }), store = new Map([['slab-check-picks', stored]]), seen = { drawn: [], focus: 0 };
+  const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, api = async (method, url, body) => { const r = await save(a, body); assert.equal(r.status, 200); return r.body; };
+  const page = new Function('pickRoute', 'localStorage', 'api', 'seen', 'ai', `let state = { ai }, changes = 0; const ui = { busy: new Set(), picks: null, want: { provider: 'gemini', model: 'mine' }, said: null };
+    const draw = () => seen.drawn.push(ui.want), refresh = () => {}, locked = () => false, toast = (m) => { throw new Error(m); }, $ = () => ({ focus: () => { seen.focus++; } });
+    ${['PICKS', 'picks', 'route', 'setPicks', 'act', 'isAdded', 'settingsCall', 'removeModel'].map(own).join('\n')}
+    return { ui, route, removeModel, ai: () => state.ai };`)(pickRoute, localStorage, api, seen, before);
+  assert.deepEqual([page.route().ready, page.route().model], [true, 'mine']);
+  page.removeModel(); await until(() => seen.focus);
+  assert.equal(store.get('slab-check-picks'), stored); assert.deepEqual([page.ui.want, seen.drawn.at(-1)], [{ provider: 'gemini' }, { provider: 'gemini' }]); // and Settings was drawn with it
+  const pick = page.route(); assert.deepEqual([pick.ready, pick.model, pick.error], [false, null, 'Gemini API does not offer the model "mine". Pick another one.']);
+  assert.deepEqual([pickRoute(page.ai(), {}).ready, pickRoute(page.ai(), {}).model], [true, before.model]); // the default itself is fine, it is just not what was picked here
+});
+test('a model that comes with a default that is refused leaves nothing behind, also when nothing was saved before', async (t) => {
+  const a = await serve(t, { env: ALL }); for (const p of ['gemini', 'openai', 'anthropic', 'openai-compatible']) for (const [wanted, code] of [[{ model: 'nope' }, 'bad_model'], [{ model: 'new', effort: 'max' }, 'bad_effort']]) { const r = await save(a, { api_models: { [p]: { add: 'new' } }, default: { provider: p, ...wanted } }); assert.deepEqual([r.status, r.body.code, SAVED(a, p), a.db.allSettings()], [400, code, undefined, {}], p); }
+});
+test('a waiting run whose model is removed in Settings fails without a restart too', async (t) => {
+  const a = await serve(t), c = await a.readyCard(); await save(a, { api_models: { gemini: { add: 'mine' } } }); await a.queue.close(); assert.equal((await a.evaluate(c.id, { model: 'mine' })).status, 202); await save(a, { api_models: { gemini: { remove: 'mine' } } }); a.queue.open(); await a.settle();
+  const e = await last(a, c); assert.equal(e.status, 'failed'); assert.match(e.error, /provider settings changed/); assert.deepEqual([a.fetchImpl.calls.length, a.db.get('SELECT count(*) n FROM spend_events').n], [0, 0]);
+});
+test('a waiting run whose model is removed in Settings fails, and no other model is asked', async (t) => {
+  const dataDir = tempDir(t), lines = [], a = await serve(t, { dataDir }), c = await a.readyCard(), d = await a.readyCard(); await save(a, { api_models: { gemini: { add: 'mine' } } }); await a.queue.close(); for (const [x, model] of [[c, 'mine'], [d, 'gemini-3.8-flash']]) assert.equal((await a.evaluate(x.id, { model })).status, 202);
+  await save(a, { api_models: { gemini: { remove: 'mine' } } }); const b = await serve(t, { dataDir, log: (l) => lines.push(l) }); await b.settle(); const e = await last(b, c); assert.deepEqual([e.status, e.model], ['failed', 'mine']); assert.match(e.error, /provider settings changed/); assert.match(lines.join(), /provider_changed/);
+  assert.deepEqual([(await last(b, d)).status, b.fetchImpl.calls.length, b.db.all('SELECT model FROM spend_events').map((s) => s.model)], ['done', 1, ['gemini-3.8-flash']]);
+});
+test('Settings says what an added model counts for, by provider', () => {
+  for (const p of ['gemini', 'openai', 'anthropic']) { assert.match(customNote(p), new RegExp(`MONTHLY_BUDGET_USD.*not your provider's bill.*Provider default, unless ${p.toUpperCase()}_CUSTOM_EFFORTS`)); assert.ok(MODEL_EXAMPLE[p]); } assert.match(customNote('openai-compatible'), /AI_COST_PER_EVAL_USD/); assert.ok(MODEL_EXAMPLE['openai-compatible']);
 });
 
 // ---- 10: nothing personal ----

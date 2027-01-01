@@ -2,7 +2,6 @@
 
 **Self-hosted trading card pre-grader. Measure centering for free, then get an approximate PSA estimate from your own photos.**
 
-[![Live Site](https://img.shields.io/badge/Site-slabcheck.sarrisbuilt.com-92E393)](https://slabcheck.sarrisbuilt.com/)
 [![Node >= 24](https://img.shields.io/badge/Node-%3E%3D24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Zero npm dependencies](https://img.shields.io/badge/npm%20dependencies-0-92e393)](#development--tests)
 [![Docker Ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](#run-with-docker)
@@ -13,8 +12,6 @@ Slab Check helps you decide which cards deserve a closer look before you pay for
 > **Approximate estimates only.** Slab Check is not affiliated with, endorsed by or connected to PSA. It never predicts or guarantees a grade.
 
 ![Slab Check mobile interface with a made-up card: photos and the coverage bar, the centering ruler, and an approximate PSA estimate with its blind spots and the calibration log](docs/images/ui-strip.jpg)
-
-Try the centering ceiling calculator at **[slabcheck.sarrisbuilt.com](https://slabcheck.sarrisbuilt.com/)**.
 
 ---
 
@@ -129,6 +126,8 @@ With several keys and no name in `AI_API_PROVIDERS` or `AI_PROVIDER`, AI inspect
 | Anthropic API | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` | about $0.03 to $0.10 |
 | Ollama, LM Studio, OpenRouter, others | `AI_BASE_URL`, `AI_MODEL`, optional `AI_API_KEY` | none, set `AI_MODEL` | yours |
 
+These models are only where each provider starts. Switch to another one, or add and remove model IDs of your own, in **Settings**, without editing `.env` or restarting. See [Choose a Model](#choose-a-model).
+
 Ollama, or another free server on this machine:
 
 ```env
@@ -150,7 +149,7 @@ AI_COST_PER_EVAL_USD=
 
 Every model you offer has to be able to read pictures. Small local models often miss light wear, so treat their results with extra care.
 
-**Spend guard.** `MONTHLY_BUDGET_USD` (10 by default) reserves the estimated cost in the local database before every request and stops sending when the month would go over. Each run counts at the price of the model picked for it, more effort reserves more, and a model without a known price counts at a high estimate. With `AI_BASE_URL`, every run counts at a high estimate until you set `AI_COST_PER_EVAL_USD`. That includes servers on your own machine, because a local gateway can pass requests on to a paid service. That one price then counts for every model in `AI_MODELS`, so use the dearest one's, and set `0` only when all of them are really free. The guard is a careful local estimate from public prices of 2026-12-30, not a bill, and it cannot see other uses of your key. Set a limit in your provider's console as well.
+**Spend guard.** `MONTHLY_BUDGET_USD` (10 by default) reserves the estimated cost in the local database before every request and stops sending when the month would go over. Each run counts at the price of the model picked for it, more effort reserves more, and a model without a known price counts at a high estimate. With `AI_BASE_URL`, every run counts at a high estimate until you set `AI_COST_PER_EVAL_USD`. That includes servers on your own machine, because a local gateway can pass requests on to a paid service. That one price then counts for every model in `AI_MODELS` and every model you add in Settings, so use the dearest one's, and set `0` only when all of them are really free. With the other three, a model you add in Settings that is not in the app's price list counts at the high estimate, whatever your provider really charges. The guard is a careful local estimate from public prices of 2026-12-30, not a bill, and it cannot see other uses of your key. Set a limit in your provider's console as well.
 
 ---
 
@@ -166,13 +165,17 @@ The **Provider**, **Model** and **Effort** lists above the *Run Approximate Grad
 | `anthropic` | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6` | default, low, medium, high, xhigh, max |
 | | `claude-sonnet-4-6` | default, low, medium, high, max |
 | | `claude-haiku-4-5` | none |
-| `openai-compatible` | only what you set in `.env` | default, low, medium, high, xhigh |
+| `openai-compatible` | only what you set in `.env` or add in Settings | default, low, medium, high, xhigh |
 | `agy` | every Gemini model your plan has, read from the tool itself | part of the model's name |
 | `claude` | `sonnet`, `opus` | default, low, medium, high, xhigh, max. Starts at high |
 | | `haiku` | none |
 | `codex` | the tool's own list of models, else `gpt-6-astra` and `gpt-5.6-luna` | default, low, medium, high, xhigh, max, and ultra for `gpt-6-astra`. Starts at medium |
 
-`default`, shown as *Provider default*, sends no effort at all, so the provider decides. It is where a run starts unless the table says otherwise. Add your own models in `.env`, separated by commas. The app cannot know what a model of yours takes, so it offers `default` only, or with `openai-compatible` the list above. `AI_CUSTOM_EFFORTS=low,high` says it yourself, and a provider may refuse one that it does not know. The full names of the `anthropic` models above work with `claude` too, with their own efforts.
+`default`, shown as *Provider default*, sends no effort at all, so the provider decides. It is where a run starts unless the table says otherwise.
+
+For an API provider, the table is only what comes with the app. In **Settings**, pick the provider, type a model ID and press *Add & use*: it is saved, becomes the default, and is in every list at once, without a restart. *Remove this model* takes one away again that was added there. If it was the default, runs pause until you pick another one.
+
+You can also add models in `.env`, separated by commas. That is the only way for the subscription CLIs. The app cannot know what a model of yours takes, so it offers `default` only, or with `openai-compatible` the list above. `AI_CUSTOM_EFFORTS=low,high` says it yourself, and a provider may refuse one that it does not know. The full names of the `anthropic` models above work with `claude` too, with their own efforts.
 
 ```env
 AI_MODELS=first-model,second-model
@@ -180,7 +183,7 @@ AI_MODELS=first-model,second-model
 
 - **Settings has the default**, the *active provider*, with its model and effort for new runs. It always lists all seven providers: one that is off, not connected, not set or left out by `.env` is greyed out and says why. Until you save one there, `AI_PROVIDER`, `AI_MODEL` and `AI_EFFORT` in `.env` are the default. A CLI that was the default stays it when you take its name out of `.env`, until you name another one in `AI_PROVIDER` or in Settings. Each browser also remembers its own last pick.
 - **With several providers,** `AI_MODEL`, `AI_MODELS` and `AI_EFFORT` belong to the default one in `.env`. The others have their own: `CLAUDE_MODEL`, `CODEX_MODELS`, `OPENAI_EFFORT` and so on, also for a CLI next to an API key. When `.env` turns on no provider at all, the general ones belong to the CLI whose models they name (`opus` is Claude's), and if the names do not say, to the default in Settings.
-- **The server decides:** it turns away any provider, model or effort that is not in the list. Whether your key or plan includes a model shows when you run it.
+- **The server decides:** it turns away any provider, model or effort that is not in the list, so a new model has to be added first. Whether your key or plan includes a model shows when you run it.
 - **No quiet switch:** when the default is turned off, signed out or gone from `.env`, runs pause and say why. The app never moves on to another provider or an API key by itself.
 - **Dearer models and more effort cost more.** With an API key, each run counts against `MONTHLY_BUDGET_USD` at the price of its own model. High effort gets more time and more room to think.
 
@@ -289,7 +292,7 @@ Real environment variables win over `.env`.
 | `AI_MODE` | *(empty)* | `subscription` leaves every API key out, also one that `AI_API_PROVIDERS` names. `api` makes the first API provider the default, before a CLI in `AI_SUB_PROVIDERS`; without an API key, or with several and no name, AI inspection stays off and no CLI steps in. `AI_PROVIDER` has to be of the same kind. |
 | `AI_SUB_PROVIDERS` | *(empty)* | Subscription CLIs that start turned on, separated by commas. The switches in Settings win over it. `AI_SUB_PROVIDER` works too. |
 | `AI_MODEL` | *(by provider)* | The model of the default provider. Required with `AI_BASE_URL`. |
-| `AI_MODELS` | *(empty)* | More models to [choose from in the app](#choose-a-model), separated by commas. Up to 50 in all, 120 characters each. |
+| `AI_MODELS` | *(empty)* | More models to [choose from in the app](#choose-a-model), separated by commas. Up to 50 in all, those added in Settings included, 120 characters each. |
 | `AI_EFFORT` | *(by model)* | The effort a run starts with, for the models that take it. |
 | `AI_CUSTOM_EFFORTS` | *(empty)* | The efforts that models you add yourself take, separated by commas: `default`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. Changes nothing for a model the app knows. |
 | `<NAME>_MODEL`, `<NAME>_MODELS`, `<NAME>_EFFORT`, `<NAME>_CUSTOM_EFFORTS` | *(empty)* | The same four for one provider: `GEMINI`, `OPENAI`, `ANTHROPIC`, `COMPATIBLE`, `AGY`, `CLAUDE` or `CODEX`. They win over the general ones. |

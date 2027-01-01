@@ -59,6 +59,11 @@ export const EFFORTS =['default', 'minimal', ...FIVE, 'ultra'];
 export const MAX_MODELS = 50;
 /** One rule for every model name, also for one that a program reports. To a program, a name that starts with a dash would be an option. */
 export const badModelName = (m, isProgram) => typeof m !== 'string' || !m || m.length > 120 || /\p{Cc}/u.test(m) || (isProgram && m.startsWith('-'));
+/**
+ * The rule for a model that somebody adds in Settings, over HTTP only. It is stricter than the one for .env: nothing that could turn an address into another
+ * one. For gemini the name is a part of the address, so it has to be one plain piece of it. Others need / and :, as in provider/model and model:tag.
+ */
+export const badApiModelName = (provider, m) => badModelName(m, true) || /[\s?#%]|\.\./.test(m) || (provider === 'gemini' && (m === '.' || !/^[A-Za-z0-9._-]+$/.test(m)));
 const ALIASES = { compatible: 'openai-compatible', local: 'openai-compatible', antigravity: 'agy', 'claude-cli': 'claude', 'codex-cli': 'codex' };
 const OUTPUT_MODES = ['auto', 'json_schema', 'json_object', 'prompt'];
 const KEY_SETTINGS = ['GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_API_KEY'];
@@ -85,14 +90,15 @@ function effortsOf(provider, id, custom) {
 }
 /**
  * What a route has on offer, its default first: [{ id, label, efforts, defaultEffort, source }]. found: what the program itself listed, if it did.
- * efforts is empty and defaultEffort null for a model without such a setting.
+ * efforts is empty and defaultEffort null for a model without such a setting. uiModels: the names added in Settings, which only count for a provider over HTTP.
  */
-export function modelsOf(route, found) {
+export function modelsOf(route, found, uiModels = []) {
   const { models, usual } = PROVIDERS[route.provider], first = defaultModel(route, found);
   const make = (id, label, efforts, standing, source) => ({ id, label, efforts, defaultEffort: !efforts.length ? null : efforts.includes(route.effort) ? route.effort : efforts.includes(standing) ? standing : efforts.includes('default') ? 'default' : efforts[0], source });
   const list = found ? found.map((m) => make(m.id, m.label, m.efforts, m.usual, 'discovered')) : Object.entries(models).map(([id, efforts]) => make(id, id, efforts, usual, 'catalog'));
   // agy says itself what it has. A name it does not know could not be asked.
   if (route.provider !== 'agy') for (const id of [route.model, ...route.extra]) if (id && !list.some((m) => m.id === id)) list.push(make(id, id, effortsOf(route.provider, id, route.custom), 'default', 'env'));
+  if (HTTP_PROVIDERS.includes(route.provider)) for (const id of uiModels) if (!badApiModelName(route.provider, id) && !list.some((m) => m.id === id)) list.push(make(id, id, effortsOf(route.provider, id, route.custom), 'default', 'settings'));
   return list.sort((a, b) => (b.id === first) - (a.id === first)).slice(0, MAX_MODELS);
 }
 /** The model a route asks unless another one is picked. One that .env names stays the answer even when it is not on offer, so that nobody gets another one unasked. */

@@ -2,7 +2,7 @@
 import { MAX_PHOTOS, guidanceFor, measureFace } from '/psa.mjs';
 import { GUIDES, createRuler } from '/centering.js';
 import { createSaves } from '/saves.js';
-import { AI_BADGE, billingNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '/status.js';
+import { AI_BADGE, MODEL_EXAMPLE, billingNote, customNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '/status.js';
 
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -317,13 +317,32 @@ function drawSettings() {
   const pick = pickRoute(ai, ui.want ?? {}); drawPicks($('#defaultForm'), ai.providers, pick, false);
   $('#billingNote').textContent = billingNote(ai.providers.find((p) => p.provider === pick.provider)?.billing) || (ai.routes.length ? '' : 'None can be picked yet. Turn on a connected subscription CLI, or set up an API provider.');
   $('#saveDefault').disabled = !pick.ready; $('#saveDefault').textContent = ui.busy.has('default') ? 'Saving...' : 'Save'; drawSaid($('#saveSaid'), 'default');
+  const own = pick.route?.billing === 'api' && pick.route.state === 'ready'; $('#customBox').hidden = !own; $('#addModel').disabled = !own; $('#removeModel').hidden = !own || !isAdded(pick); // a subscription has the models its CLI takes
+  if (own) { $('#customModel').placeholder = `e.g. ${MODEL_EXAMPLE[pick.provider]}`; $('#customNote').textContent = customNote(pick.provider); $('#addModel').textContent = ui.busy.has('custom') ? 'Saving...' : 'Add & use'; drawSaid($('#customSaid'), 'custom'); }
 }
+/** Whether the model was added in Settings, so that it can be removed there. */
+const isAdded = ({ route: from, model }) => from.models.find((m) => m.id === model)?.source === 'settings';
 const isOn = (provider) => state.ai.routes.some((r) => r.provider === provider);
 /** One request from the Settings page. What came of it is said there, because a dialog covers the messages below it. said: the words for when it worked. */
 const settingsCall = (key, method, url, body, said = () => '') => act(key, async () => {
   ui.said = null; changes++;
   try { const out = await api(method, url, body); ui.subs = out.subscriptions; state = { ...state, ai: out.ai }; ui.said = { key, ok: true, text: said(out) }; } catch (e) { if (!locked()) ui.said = { key, ok: false, text: e.message }; } finally { changes++; }
 });
+/** The same with a default in it. Once that is saved it counts here too, not what was picked before. Resolves to whether it worked. */
+const saveDefault = (key, body, said) => settingsCall(key, 'POST', '/api/ai/settings', body, () => said).then(() => { if (ui.said?.key !== key || !ui.said.ok) return false; ui.want = null; setPicks({ provider: undefined, models: {} }); return true; });
+function addModel() {
+  const field = $('#customModel'), id = field.value.trim(), pick = pickRoute(state.ai, ui.want ?? {}), { provider } = pick; if (pick.route?.billing !== 'api' || pick.route.state !== 'ready') return;
+  if (!id) return field.focus();
+  saveDefault('custom', { api_models: { [provider]: { add: id } }, default: { provider, model: id } }, 'Added. New runs use this.').then((ok) => { if (ok) field.value = ''; });
+}
+function removeModel() {
+  const pick = pickRoute(state.ai, ui.want ?? {}), { provider, model } = pick; if (!pick.ready || !isAdded(pick)) return;
+  settingsCall('custom', 'POST', '/api/ai/settings', { api_models: { [provider]: { remove: model } } }, () => 'Removed.').then(() => {
+    if (ui.said?.key !== 'custom' || !ui.said.ok) return;
+    ui.want = { provider }; draw(); // what was picked on the card page stays: if that is the one that is gone, the next run waits until somebody picks another one
+    $('#defaultForm [data-default=model]').focus(); // the button that was used is gone
+  });
+}
 function drawList() {
   const words = ui.query.toLowerCase().split(/\s+/).filter(Boolean), keep = { all: () => true, estimated: (c) => c.latest, open: (c) => !c.latest, graded: (c) => c.actual_psa_grade }[ui.filter];
   const list = state.cards.filter((c) => keep(c) && words.every((w) => `${c.title} ${c.category} ${c.set_name} ${c.card_year}`.toLowerCase().includes(w)));
@@ -372,6 +391,7 @@ const ACTIONS = {
   evaluate: () => { const id = ui.id, { ready, provider, model, effort } = route(); if (ready) act('evaluate', async () => { await change('POST', `/api/cards/${id}/evaluate`, { provider, model, effort }); ui.run = null; }); },
   settings: () => { ui.want = null; $('#settings').showModal(); settingsCall('subs', 'GET', '/api/ai/settings'); },
   'refresh-subs': () => settingsCall('subs', 'POST', '/api/ai/connections/refresh', {}, (out) => `Checked just now: ${out.subscriptions.filter((s) => s.connected).length} connected.`),
+  'remove-model': removeModel,
   sub: ({ dataset: { sub } }) => settingsCall(`sub-${sub}`, 'POST', '/api/ai/settings', { subscriptions: { [sub]: !isOn(sub) } }),
 };
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) ACTIONS[el.dataset.act](el); });
@@ -391,8 +411,8 @@ $('#search').addEventListener('input', (e) => { ui.query = e.target.value; drawL
 $('#angle').addEventListener('input', (e) => ruler.rotate(e.target.value));
 for (const id of ['details', 'log']) $(`#${id}`).addEventListener('submit', (e) => { e.preventDefault(); document.activeElement.blur(); });
 $('#defaultForm').addEventListener('submit', (e) => {
-  e.preventDefault(); const { ready, provider, model, effort } = pickRoute(state.ai, ui.want ?? {}); if (!ready) return;
-  settingsCall('default', 'POST', '/api/ai/settings', { default: { provider, model, effort } }, () => 'Saved. New runs use this.').then(() => { if (ui.said?.key !== 'default' || !ui.said.ok) return; ui.want = null; setPicks({ provider: undefined, models: {} }); }); // the new default counts here too, not what was picked before
+  e.preventDefault(); if (e.submitter?.id === 'addModel') return addModel();
+  const { ready, provider, model, effort } = pickRoute(state.ai, ui.want ?? {}); if (ready) saveDefault('default', { default: { provider, model, effort } }, 'Saved. New runs use this.');
 });
 $('#newForm').addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target.elements;

@@ -2,11 +2,11 @@
 // Nothing here ever moves a run to another provider. When the one it is meant for is off, the answer is no.
 import { CliError } from './cli-exec.mjs';
 import { cliMessage, createCli } from './cli-providers.mjs';
-import { HTTP_PROVIDERS, SUBSCRIPTIONS, defaultModel, modelsOf, providerLabel } from './config.mjs';
+import { HTTP_PROVIDERS, MAX_MODELS, SUBSCRIPTIONS, badApiModelName, defaultModel, modelsOf, providerLabel } from './config.mjs';
 import { AppError } from './errors.mjs';
 
 const FRESH_MS = 15_000, LOOK_MS = 45_000;
-const ON = (provider) => `ai_sub_enabled:${provider}`, DEFAULT = 'ai_default';
+const ON = (provider) => `ai_sub_enabled:${provider}`, API_MODELS = (provider) => `ai_api_models:${provider}`, DEFAULT = 'ai_default';
 const blank = (v) => v === undefined || v === null || v === '';
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -65,7 +65,12 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
   /** d: the default, when that is what was asked for. A mistake in .env can be the reason that it is off. */
   const offMessage = (provider, d) => (d?.from === 'env' && ai.state === 'invalid' ? ai.error : isSub(provider) ? `${providerLabel(provider)} is turned off. Turn it on in Settings, or pick another provider there.`
     : `${providerLabel(provider)} is ${ai.apis.find((a) => a.provider === provider)?.status === 'excluded' ? 'excluded by' : 'not set up in'} .env. Pick another provider in Settings.`);
-  const models = (provider) => modelsOf(routeOf(provider), seen.get(provider)?.models);
+  /** The models that were added in Settings. What cannot be read, or would not be taken today, counts as not there. */
+  function savedApiModels(provider) {
+    let saved = null; try { saved = JSON.parse(db.getSetting(API_MODELS(provider)) ?? 'null'); } catch { /* as if nothing was saved */ }
+    return Array.isArray(saved) ? [...new Set(saved.filter((id) => !badApiModelName(provider, id)))] : [];
+  }
+  const models = (provider) => modelsOf(routeOf(provider), seen.get(provider)?.models, savedApiModels(provider));
   /** The default that was saved, else the one in .env, else null. It stays the same when its provider is turned off. */
   const standard = () => savedDefault() ?? (ai.provider ? { provider: ai.provider, from: 'env' } : null);
   function savedDefault() {
@@ -141,11 +146,30 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
   /** Everything the Settings page needs. force: look again, whatever is known. */
   const settings = async (force = false) => ({ subscriptions: await probeSubscriptions(force), api_providers: ai.apis, ai: status() });
 
-  /** Changes from the Settings page: { subscriptions: { claude: true }, default: { provider, model, effort } }, each part optional. All of it is kept, or none. */
+  /** Adds a model to one API provider, or takes one away that was added here. Only inside a transaction: a later part of the same change can still undo it. */
+  function changeModels(provider, { add, remove }) {
+    const no = (message, code = 'bad_model') => new AppError(400, message, code), keep = (list) => db.setSetting(API_MODELS(provider), JSON.stringify(list));
+    if (!isOn(provider)) throw no(offMessage(provider), 'provider_off');
+    if (routeOf(provider).error) throw no(routeOf(provider).error, 'not_configured');
+    if (remove !== undefined) {
+      const saved = savedApiModels(provider); if (!saved.includes(remove)) throw no('Only a model that was added in Settings can be removed there.');
+      keep(saved.filter((id) => id !== remove)); // when it was the default it stays that, so runs pause until somebody picks another one
+    }
+    if (add === undefined) return;
+    if (badApiModelName(provider, add)) throw no(`That is not a model ID this app can use. It can have 120 characters, without spaces, ?, #, % or two dots in a row, and cannot start with a dash.${provider === 'gemini' ? ' For Gemini only letters, digits, dots, dashes and underscores work.' : ''}`);
+    const saved = savedApiModels(provider), offered = models(provider); if (saved.includes(add) || offered.some((m) => m.id === add)) return;
+    if (offered.length >= MAX_MODELS) throw no(`The app can offer ${MAX_MODELS} models of one provider in all. Remove one first.`);
+    keep([...saved, add]);
+  }
+  /**
+   * Changes from the Settings page: { subscriptions: { claude: true }, api_models: { gemini: { add, remove } }, default: { provider, model, effort } }, each part
+   * optional. All of it is kept, or none.
+   */
   async function update(change) {
     const bad = () => new AppError(400, 'That setting could not be read.');
-    const { subscriptions = {}, default: wanted, ...rest } = change, toggles = isObject(subscriptions) ? Object.entries(subscriptions) : [['']];
+    const { subscriptions = {}, api_models = {}, default: wanted, ...rest } = change, [toggles, lists] = [subscriptions, api_models].map((part) => (isObject(part) ? Object.entries(part) : [['']]));
     if (Object.keys(rest).length || toggles.some(([p, v]) => !isSub(p) || typeof v !== 'boolean')) throw bad();
+    if (lists.some(([p, v]) => !HTTP_PROVIDERS.includes(p) || !isObject(v) || !Object.keys(v).length || Object.entries(v).some(([k, id]) => !['add', 'remove'].includes(k) || typeof id !== 'string'))) throw bad();
     if (wanted !== undefined && (!isObject(wanted) || blank(wanted.provider) || typeof wanted.provider !== 'string')) throw bad();
     await Promise.all([...toggles.filter(([, on]) => on).map(([p]) => p), ...(isSub(wanted?.provider) ? [wanted.provider] : [])].map((p) => look(p))); // once more when the last look is not fresh: somebody may have signed out since
     // From here to the end nothing else can run in between.
@@ -155,6 +179,7 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
         if (on && !connected(p)) throw new AppError(400, whyNot(p), 'not_connected');
         db.setSetting(ON(p), on ? '1' : '0');
       }
+      for (const [p, v] of lists) changeModels(p, v); // before the default, which may be the one that was just added
       const first = toggles.find(([, on]) => on)?.[0], keep = (o) => db.setSetting(DEFAULT, JSON.stringify(o));
       if (wanted) { const { provider, model, effort } = choose(wanted); keep({ provider, model, effort }); }
       // Written down, so that turning it off later leaves no doubt and picks nobody else. Not when .env asks for an API provider and has none: a switch alone does not say otherwise.

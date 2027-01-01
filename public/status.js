@@ -4,14 +4,14 @@ const usd = (n) => `$${n.toFixed(2)}`;
 export const modelOf = ({ model, effort }) => (effort && effort !== 'default' ? `${model} (${effort})` : model);
 /**
  * What the next run asks for: { ready, provider, route, model, effort, error }. saved is what was picked on this page: { provider, model, effort }, each only if
- * there is one. A provider that is off stays the answer, with ready false: only a person moves on to another one, which may be billed in another way.
+ * there is one. A provider that is off, or a model that is gone, stays the answer, with ready false: only a person moves on to another one, which may be billed in another way.
  */
 export function pickRoute(ai, saved) {
   const provider = saved.provider ?? ai.provider, route = ai.routes.find((r) => r.provider === provider), no = (error) => ({ ready: false, provider, route, model: null, effort: null, error });
   if (!route) return no((provider === ai.provider || ai.state === 'disabled') && ai.error ? ai.error : 'The provider picked here is turned off or not set up any more. Pick another one, or look in Settings.');
   if (route.state !== 'ready') return no(route.error);
-  const model = route.models.find((m) => m.id === saved.model) ?? route.models.find((m) => m.id === route.model);
-  if (!model) return no(`${route.label} does not offer the model "${route.model}". Pick another one.`);
+  const wanted = saved.model || route.model, model = route.models.find((m) => m.id === wanted); // one that was picked and is gone stays the answer too
+  if (!model) return no(`${route.label} does not offer the model "${wanted}". Pick another one.`);
   const effort = [saved.effort, model.id === route.model ? route.effort : null].find((e) => model.efforts.includes(e)) ?? model.defaultEffort;
   return { ready: true, provider, route, model: model.id, effort, error: null };
 }
@@ -41,3 +41,8 @@ const KEY_BADGE = { configured: ['Configured', 'yes'], excluded: ['Excluded', ''
 export const keyRows = (list, esc) => list.filter((p) => p.billing === 'api').map((p) => `<li${p.status === 'configured' ? '' : ' class="muted"'}><div class="who"><b>${esc(p.label)}</b> <span class="badge ${KEY_BADGE[p.status][1]}">${KEY_BADGE[p.status][0]}</span></div>${p.hint ? `<p class="fine">${esc(p.hint)}</p>` : ''}</li>`).join('');
 /** One line about who pays, by kind of provider. */
 export const billingNote = (billing) => (billing === 'subscription' ? "Runs on the subscription this server's CLI is signed in to. Billing is not tracked here." : billing === 'api' ? 'Each request is billed to your own API key, or runs on your own server.' : '');
+/** An example of a model ID, by API provider. */
+export const MODEL_EXAMPLE = { gemini: 'gemini-2.5-pro', openai: 'gpt-5.4', anthropic: 'claude-opus-4-6', 'openai-compatible': 'llama3.2-vision:11b' };
+/** One line about what a model that is added in Settings counts for, and its effort. */
+export const customNote = (provider) => (provider === 'openai-compatible' ? "Counts at AI_COST_PER_EVAL_USD when .env sets it, also if that is 0. Otherwise it counts at this app's own high estimate."
+  : `A model that is not in this app's price list counts at a high estimate against MONTHLY_BUDGET_USD. That is a local guard, not your provider's bill. Its effort is Provider default, unless ${provider.toUpperCase()}_CUSTOM_EFFORTS in .env names others.`);

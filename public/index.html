@@ -167,7 +167,14 @@
         <label class="field"><span>Model</span><select data-default="model"></select></label>
         <label class="field effort"><span>Effort</span><select data-default="effort"></select></label>
       </div>
-      <div class="row"><button class="btn small" id="saveDefault">Save</button><p class="said" id="saveSaid" role="status"></p></div>
+      <!-- Before Save, so that Enter in the field adds the model. -->
+      <div class="picks" id="customBox" hidden>
+        <label class="field"><span>Add a model by its ID</span><input type="text" id="customModel" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="customNote"></label>
+        <button class="btn small" id="addModel"></button>
+        <p class="said" id="customSaid" role="status"></p>
+        <p class="fine" id="customNote"></p>
+      </div>
+      <div class="row"><button class="btn small" id="saveDefault">Save</button><button type="button" class="btn small ghost danger" id="removeModel" data-act="remove-model" hidden>Remove this model</button><p class="said" id="saveSaid" role="status"></p></div>
     </form>
     <p class="fine">This is where new runs start. When the active provider is off, runs pause. Slab Check never moves on to another provider or an API key by itself.</p>
   </section>

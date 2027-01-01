@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_MODELS, allowedHosts, defaultModel, loadDotEnv, modelsOf, readAi as readAll, readConfig } from '../src/config.mjs';
+import { HTTP_PROVIDERS, MAX_MODELS, allowedHosts, badApiModelName, defaultModel, loadDotEnv, modelsOf, readAi as readAll, readConfig } from '../src/config.mjs';
 import { KEY, WINDOWS, systemEnv, tempDir, until } from '../support/helpers.mjs';
 
 const PASSWORD = 'correct horse', LAN = '192.168.1.50';
@@ -147,6 +147,19 @@ test('AI: what a program lists itself takes the place of the names that came wit
   const codex = [{ id: 'new', label: 'new', efforts: ['default', 'low', 'max'], usual: 'low' }], begins = (more, found = codex) => modelsOf(route('codex', more), found).map((m) => [m.id, m.defaultEffort, m.source]); assert.deepEqual(begins({ AI_MODELS: 'mine', AI_EFFORT: 'max' }), [['new', 'max', 'discovered'], ['mine', 'default', 'env']]);
   assert.deepEqual([begins({}), begins({ AI_EFFORT: 'default' }), begins({}, [{ ...codex[0], usual: undefined }]), begins({ AI_MODEL: 'new', AI_EFFORT: 'max' })].map(([[, effort]]) => effort), ['low', 'default', 'default', 'max']);
   assert.equal(modelsOf(route('codex'), Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, label: '', efforts: [] }))).length, MAX_MODELS);
+});
+
+test('AI: a model ID from Settings: one plain piece of an address for gemini, / and : for the others, and nothing that could be read as more', () => {
+  const taken = (id) => HTTP_PROVIDERS.filter((p) => !badApiModelName(p, id)), OTHERS = ['openai', 'anthropic', 'openai-compatible'];
+  for (const id of ['gemini-2.5-pro', 'a', 'A_b.c-1', '_x', 'x'.repeat(120)]) assert.deepEqual(taken(id), HTTP_PROVIDERS, id); for (const id of ['provider/vision-model', 'llama3.2-vision:11b', 'a/b/c:free', '/x', 'a\\b', 'a@b', '.', 'caf\u00e9']) assert.deepEqual(taken(id), OTHERS, id);
+  for (const id of ['', ' ', ' a', 'a ', 'a b', 'a\tb', 'a\nb', 'a\u00a0b', 'a\u2028b', 'a\u0000b', 'a\u007fb', 'a\u0085b', '-a', '--flag', 'a?b', 'a?', 'a#b', 'a%b', 'a%2Fb', 'a%3Ab', '%2e%2e', '..', '../x', 'a/../b', 'a..b', '..\\x', 'x'.repeat(121), undefined, null, 5, true, {}, ['a']]) assert.deepEqual(taken(id), [], JSON.stringify(id));
+});
+test('AI: the models from Settings come last, each once, only for a provider over HTTP, and never past the limit', () => {
+  const { routes } = readAll({ AI_API_PROVIDERS: 'gemini,openai,local', AI_SUB_PROVIDERS: 'claude,codex', GEMINI_API_KEY: 'k', GEMINI_MODELS: 'mine', OPENAI_API_KEY: 'k', OPENAI_CUSTOM_EFFORTS: 'low', OPENAI_EFFORT: 'low', AI_BASE_URL: URL_, COMPATIBLE_MODEL: 'own' }), list = (p, ui, found) => modelsOf(routes[p], found, ui).map((m) => [m.id, m.source, m.defaultEffort]);
+  assert.deepEqual(list('gemini', ['new', 'mine', 'gemini-3.8-flash', 'new', 'a/b', '..', 5]), [['gemini-3.5-flash-lite', 'catalog', 'default'], ['gemini-3.8-flash', 'catalog', 'default'], ['mine', 'env', 'default'], ['new', 'settings', 'default']]); assert.deepEqual(list('openai', ['new']).at(-1), ['new', 'settings', 'low']);
+  assert.deepEqual(modelsOf(routes.openai, undefined, ['new']).at(-1).efforts, ['default', 'low']); assert.deepEqual(modelsOf(routes['openai-compatible'], undefined, ['a/b:c']).at(-1), { id: 'a/b:c', label: 'a/b:c', efforts: ['default', 'low', 'medium', 'high', 'xhigh'], defaultEffort: 'default', source: 'settings' });
+  for (const p of ['agy', 'claude', 'codex']) assert.deepEqual(list(p, ['new']), list(p), p); assert.deepEqual(list('agy', ['new'], [{ id: 'x', label: 'x', efforts: [] }]).map(([id]) => id), ['x']);
+  const full = modelsOf(routes.gemini, undefined, Array.from({ length: 60 }, (_, i) => `m${i}`)); assert.deepEqual([full.length, full[0].id], [MAX_MODELS, 'gemini-3.5-flash-lite']);
 });
 
 const shown = (env) => Object.fromEntries(readAll(env).apis.map((a) => [a.provider, a.status]));
