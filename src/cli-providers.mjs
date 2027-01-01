@@ -204,9 +204,9 @@ function createAgy({ ai, run: runPlain, env }) {
     if (!model) throw new CliError('model', 'not in the list, or not one of its Gemini models');
     await call('session/set_model', { sessionId, modelId: model.modelId });
     const done = await call('session/prompt', { sessionId, prompt: [{ type: 'text', text: `${system}\n\n${question}${jsonInstructions}` }, ...photos.flatMap((p) => [{ type: 'text', text: photoLine(p) }, { type: 'image', mimeType: p.mime, data: p.data }])] });
-    const text = messages.map((m) => m.text.trim()).filter(Boolean).at(-1) ?? '';
-    if (done?.stopReason !== 'end_turn') throw new CliError(classify(text), `stopped: ${done?.stopReason} ${text}`);
-    return text;
+    const said = messages.map((m) => m.text.trim()).filter(Boolean), last = said.at(-1) ?? '';
+    if (done?.stopReason !== 'end_turn') throw new CliError(classify(last), `stopped: ${done?.stopReason} ${last}`);
+    return said.join('\n'); // all of it: the answer may stand before a closing remark, and readVision finds it
   }
   const inSession = (work, o) => run({
     ...o, prepare: async (jobDir) => { await installGate(jobDir, env); return ['acp', '--include-default-customizations=false']; },

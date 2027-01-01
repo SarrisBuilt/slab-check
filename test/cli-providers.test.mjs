@@ -252,6 +252,12 @@ test('a picked model reaches the program, and its name is in the error when it i
   assert.match((await failure(agy.inspect({ model: 'Gemini Carbon (Medium)' }))).message, /"Gemini Carbon \(Medium\)"/);
   for (const [who, flag, model] of [['claude', '--model', 'opus'], ['codex', '-m', 'gpt-5.6-luna']]) { const a = setup(t, who); await a.inspect({ model }); const [{ args }] = a.cli.runs(); assert.equal(args[args.indexOf(flag) + 1], model); }
 });
+test('agy: the answer is found whichever message it is in, and a bad end goes by the last one', async (t) => {
+  const json = JSON.stringify(visionAnswer()), fence = `\`\`\`json\n${json}\n\`\`\``;
+  for (const chunks of [[['m1', json], ['m2', 'Let me know if you need more.']], [['m1', 'Looking {closely}.'], ['m2', json], ['m3', 'I filled in {pillars}. {']], [['m1', 'First {'], ['m2', fence.slice(0, 40)], ['m2', fence.slice(40)], ['m3', 'Done.']]]) { const a = setup(t, 'agy', { chunks }); assert.equal((await a.inspect()).summary, ANSWERED, JSON.stringify(chunks)); a.clean(); }
+  const none = setup(t, 'agy', { chunks: [['m1', 'I cannot'], ['m2', 'do that.']] }); assert.equal((await failure(none.inspect())).code, 'bad_output');
+  for (const [chunks, code] of [[[['m1', json], ['m2', 'RESOURCE_EXHAUSTED']], 'quota'], [[['m1', '{"note":"quota"}'], ['m2', 'Stopping here.']], 'crashed']]) { const a = setup(t, 'agy', { chunks, stopReason: 'refusal' }); assert.equal((await failure(a.inspect())).code, code); a.clean(); }
+});
 test('agy: an end without an answer says why', async (t) => {
   for (const [play, code] of [[{ exit: 1, stderr: 'RESOURCE_EXHAUSTED' }, 'quota'], [{ exit: 1, stderr: 'not signed in' }, 'auth'], [{ exit: 1, stderr: 'boom ya29.not-a-real-token' }, 'crashed'], [{ stopReason: 'refusal' }, 'crashed'], [{ chunks: [] }, 'no_answer']]) { const a = setup(t, 'agy', play), e = await failure(a.inspect()); assert.equal(e.code, code, JSON.stringify(play)); assert.doesNotMatch(`${e.message} ${e.detail}`, /ya29/); a.clean(); }
 });

@@ -78,12 +78,43 @@ export const photoLine = (p) => `Photo ${p.id} | Slot: ${p.slot} | Label: ${oneL
 /** For servers that cannot be handed a schema: the schema in words. */
 export const jsonInstructions = `\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(SCHEMA)}`;
 
+// SHORTCUT: trying every { is quadratic at worst, so the search gives up after this much work. Only a flood of braces gets there; a real parser if one ever does.
+const SCAN_LIMIT = 50_000_000, TRY_COST = 1000; // characters looked at, and what one more try counts for
+/** Where the { at `from` is closed, or -1. Braces inside strings do not count. */
+function closingBrace(s, from) {
+  for (let i = from, depth = 0, quoted = false; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; } else if (c === '"') quoted = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+/**
+ * The JSON in an answer. Models that are only asked for JSON like to wrap it in a code fence, or to say something before and after it. Every { is tried, in a
+ * fence or not, so fences need no look of their own. Of several objects the last one with pillars counts, else the last one. Throws when there is none, and when a later try at the answer is broken: what came before it was taken back.
+ */
+function extractJson(answer) {
+  if (typeof answer !== 'string') throw new TypeError('not text');
+  try { return JSON.parse(answer); } catch { /* there is more to it than JSON */ }
+  let at = answer.indexOf('{'), left = SCAN_LIMIT, last, card, spoiled = false;
+  while (at !== -1 && left > 0) {
+    const end = closingBrace(answer, at), part = answer.slice(at, end === -1 ? answer.length : end + 1); let value;
+    if (end !== -1) try { value = JSON.parse(part); } catch { /* braces in prose, or a broken answer */ }
+    left -= part.length + TRY_COST;
+    if (value) { last = value; if (Object.hasOwn(value, 'pillars')) { card = value; spoiled = false; } }
+    else if (card && !spoiled) spoiled = /"(?:photo_quality|pillars)"\s*:/.test(part); // photo_quality comes first, so an answer can be cut off before its pillars
+    at = answer.indexOf('{', value ? end + 1 : at + 1); // a brace that led nowhere may stand before the real thing, or around it
+  }
+  if (at !== -1) throw new SyntaxError('scan limit reached'); // what was found so far may be a draft of what was not
+  if (spoiled) throw new SyntaxError('malformed trailing JSON object');
+  if (!last) throw new SyntaxError('no JSON object');
+  return card ?? last;
+}
+
 /** The model's answer, checked field by field. Anything missing or out of range fails; what is only too long is cut. */
 export function readVision(answer, photoIds) {
   const bad = (where) => { throw new AppError(502, `The AI sent an answer in the wrong shape (at ${where}). Try again, or use a different model.`, 'bad_output'); };
   let root;
-  // Models that are only asked for JSON like to wrap it in a code fence.
-  try { root = JSON.parse(/^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(answer)?.[1] ?? answer); } catch { throw new AppError(502, 'The AI sent an answer that is not valid JSON. Try again, or use a different model.', 'bad_output'); }
+  try { root = extractJson(answer); } catch { throw new AppError(502, 'The AI sent an answer that is not valid JSON. Try again, or use a different model.', 'bad_output'); }
   const obj = (v, where) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : bad(where));
   const str = (v, where, max = MAX.text) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, max) : bad(where));
   const bool = (v, where) => (typeof v === 'boolean' ? v : bad(where));

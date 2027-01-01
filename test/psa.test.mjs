@@ -40,6 +40,17 @@ test('guides that make no sense are refused, so nothing is ever divided by zero'
   const thin = face(); Object.assign(thin.outer, { left: 0.1 }); Object.assign(thin.inner, { left: 0.102 }); assert.ok(readCentering(measured(thin))); // exactly the smallest border, decimals and all
   assert.deepEqual(readCentering(measured({ ...face(), junk: 1 })), measured(face())); assert.equal(readCentering(measured({ ...face(), photo_id: 'p1' })).front.photo_id, 'p1'); for (const v of ['', 5, null, {}]) bad((f) => { f.photo_id = v; }); assert.ok(readCentering(measured(face(50, 50, 15))));
 });
+test('the corners of a flattened photo: kept as they are, left out when there are none, and refused when nothing usable is between them', () => {
+  const corners = { tl: [0.2, 0.1], tr: [0.85, 0.15], br: [1, 0.9], bl: [0, 0.95] }, c = measured({ ...face(60), corners: { ...corners, junk: 1 } });
+  assert.deepEqual(readCentering(c), measured({ ...face(60), corners })); assert.equal(assessCentering(c).front_worst, 60); assert.ok(!('corners' in readCentering(measured(face())).front)); assert.ok(!('corners' in readCentering(measured({ ...face(), corners: undefined })).front));
+  const box = (l, t, r, b) => ({ tl: [l, t], tr: [r, t], br: [r, b], bl: [l, b] }), { bl, ...three } = corners;
+  for (const [why, bad] of Object.entries({
+    null: null, text: 'x', list: [], 'a corner missing': three, 'not a pair': { ...corners, tl: 0.2 }, 'three numbers': { ...corners, tl: [0.2, 0.1, 0] }, 'below 0': { ...corners, tl: [-0.01, 0.1] }, 'above 1': { ...corners, br: [1.01, 0.9] }, NaN: { ...corners, tl: [NaN, 0.1] }, Infinity: { ...corners, tl: [0.2, Infinity] }, 'text number': { ...corners, tl: ['0.2', 0.1] },
+    'counter-clockwise': { tl: corners.tr, tr: corners.tl, br: corners.bl, bl: corners.br }, 'bow tie': { ...corners, br: corners.bl, bl: corners.br }, 'folded in': { ...corners, br: [0.4, 0.4] }, 'on one line': { tl: [0.1, 0.1], tr: [0.5, 0.1], br: [0.9, 0.1], bl: [0.1, 0.9] }, 'nearly on one line': { tl: [0.1, 0.1], tr: [0.5, 0.1], br: [0.9, 0.105], bl: [0.1, 0.9] },
+    tiny: box(0.5, 0.5, 0.55, 0.55), 'small, though every corner turns enough': box(0.5, 0.5, 0.59, 0.59), 'one spot': box(0.5, 0.5, 0.5, 0.5),
+  })) assert.throws(() => readCentering(measured({ ...face(), corners: bad })), RangeError, why);
+  assert.ok(readCentering(measured({ ...face(), corners: box(0.5, 0.5, 0.61, 0.61) })));
+});
 
 test('coverage: what the photos show, and a blind spot for every kind that is missing', () => {
   const tier = (...s) => assessCoverage(shots(...s)).tier; assert.deepEqual([tier(), tier('front'), tier('back', 'edge_side', 'corner_closeup', 'front_angled')], ['incomplete', 'incomplete', 'incomplete']); assert.equal(tier('front', 'back'), 'baseline');

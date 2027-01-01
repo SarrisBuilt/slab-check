@@ -11,7 +11,7 @@ import { BASELINE_SLOTS, MAX_PHOTOS, SLOTS, assessCentering, assessCoverage, rea
 const asset = (rel, type) => [new URL(`../${rel}`, import.meta.url), type];
 const JS = 'text/javascript; charset=utf-8';
 const STATIC = {
-  '/': asset('public/index.html', 'text/html; charset=utf-8'), '/app.js': asset('public/app.js', JS), '/centering.js': asset('public/centering.js', JS), '/saves.js': asset('public/saves.js', JS), '/status.js': asset('public/status.js', JS),
+  '/': asset('public/index.html', 'text/html; charset=utf-8'), '/app.js': asset('public/app.js', JS), '/centering.js': asset('public/centering.js', JS), '/perspective.js': asset('public/perspective.js', JS), '/saves.js': asset('public/saves.js', JS), '/status.js': asset('public/status.js', JS),
   '/psa.mjs': asset('src/psa.mjs', JS), // the ruler uses the server's own rules, so the two cannot drift apart
   '/styles.css': asset('public/styles.css', 'text/css; charset=utf-8'), '/icon.svg': asset('public/icon.svg', 'image/svg+xml'),
   '/manifest.webmanifest': asset('public/manifest.webmanifest', 'application/manifest+json'),

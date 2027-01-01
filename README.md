@@ -89,7 +89,7 @@ Each side has two lines to place, and the ruler shows the same legend above the 
 - **Outer line (cyan):** on the physical outside edge of the card, where the cardboard ends.
 - **Inner line (gold):** on the inside edge of the outer border, where the colored border ends and the inner graphic frame starts.
 
-The ruler compares left with right and top with bottom border width. Use the straighten slider for a tilted photo, the magnifier and the nudge buttons (one photo pixel per tap) for the last bit. Take the photo straight on: a card shot at an angle measures wrong.
+The ruler compares left with right and top with bottom border width. Use the straighten slider for a tilted photo, the magnifier and the nudge buttons (one photo pixel per tap) for the last bit. Take the photo straight on if you can. For a card shot at an angle, **Flatten angled photo** first: put a pin on each corner of the card, and measure on the flattened picture. Only the ruler uses that picture; the photo itself stays as it is.
 
 The limits, as of 2026-12-30, from [PSA's grading standards](https://www.psacard.com/gradingstandards). PSA calls them approximate and also weighs eye appeal.
 

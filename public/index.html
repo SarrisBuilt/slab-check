@@ -66,7 +66,7 @@
         </div>
         <p class="hint" id="rulerHint"></p>
         <div id="ruler" hidden>
-          <div class="sheet">
+          <div class="sheet" data-mode="measure">
             <svg viewBox="0 0 50 70" aria-hidden="true"><rect class="paper" x="4" y="4" width="42" height="62" rx="3"/><rect class="art" x="11" y="12" width="28" height="46"/><path class="outer" d="M4 0v70M46 0v70M0 4h50M0 66h50"/><path class="inner" d="M11 0v70M39 0v70M0 12h50M0 58h50"/></svg>
             <ul>
               <li class="key outer"><b>Outer line (cyan)</b> Place it on the <strong>physical outside edge</strong> of the card, where the cardboard ends.</li>
@@ -74,19 +74,34 @@
             </ul>
             <p>Measures left vs. right and top vs. bottom border width.</p>
           </div>
-          <div class="stage">
-            <canvas id="canvas" tabindex="0" role="img" aria-label="Card photo with centering guides. Pick a guide below, then use the arrow keys or the nudge buttons."></canvas>
+          <div class="flatbar" data-mode="measure">
+            <p class="hint" id="flatNote" hidden>Flattened in ruler only; original photo stays untouched for AI.</p>
+            <button class="btn small" id="startFlatten" data-act="start-flatten">Flatten angled photo</button>
+            <button class="btn small ghost danger" id="removeFlatten" data-act="remove-flatten" hidden>Remove flatten</button>
           </div>
-          <div class="tools">
-            <canvas id="loupe" role="img" aria-label="Magnified view around the active guide"></canvas>
-            <div class="controls">
-              <label class="field"><span>Active guide</span><select id="guide"></select></label>
-              <div class="nudge" role="group" aria-label="Move the active guide"><button class="btn" data-act="nudge" data-by="-1" aria-label="Nudge toward the top or left">&minus;</button><button class="btn" data-act="nudge" data-by="1" aria-label="Nudge toward the bottom or right">+</button></div>
-              <label class="field"><span>Straighten <output id="angleOut" for="angle">0.0&deg;</output></span><input id="angle" type="range" min="-15" max="15" step="0.1" value="0"></label>
+          <div class="loupebar">
+            <canvas id="loupe" role="img" aria-label="Magnified view of the spot being placed"></canvas>
+            <div class="look">
+              <div class="pick" data-mode="measure">
+                <label class="field"><span class="sr">Active guide</span><select id="guide"></select></label>
+                <div class="nudge" role="group" aria-label="Move the active guide"><button class="btn" data-act="nudge" data-by="-1" aria-label="Nudge toward the top or left">&minus;</button><button class="btn" data-act="nudge" data-by="1" aria-label="Nudge toward the bottom or right">+</button></div>
+              </div>
+              <div class="seg" role="group" aria-label="Magnifier zoom"><button data-act="zoom" data-zoom="2">2x</button><button data-act="zoom" data-zoom="3">3x</button><button data-act="zoom" data-zoom="5">5x</button></div>
+              <label class="field" data-mode="measure"><span>Look along line</span><input id="along" type="range" min="0" max="1" step="0.005"></label>
+              <div class="seg" role="group" aria-label="Corner to place" data-mode="flatten" hidden><button data-act="corner" data-corner="tl" aria-label="Top left">TL</button><button data-act="corner" data-corner="tr" aria-label="Top right">TR</button><button data-act="corner" data-corner="br" aria-label="Bottom right">BR</button><button data-act="corner" data-corner="bl" aria-label="Bottom left">BL</button></div>
             </div>
           </div>
-          <div class="readout" id="readout"></div>
-          <button class="btn primary wide" id="saveCentering" data-act="save-centering">Save centering</button>
+          <p class="flathint" data-mode="flatten" hidden>Drag the 4 pins to the card's corners. Applying resets guides so you can measure the flat card.</p>
+          <div class="stage">
+            <canvas id="canvas" tabindex="0" role="img"></canvas>
+          </div>
+          <div data-mode="flatten" hidden>
+            <p class="err" id="flattenError" role="alert"></p>
+            <div class="row"><button class="btn primary" id="applyFlatten" data-act="apply-flatten">Apply flatten</button><button class="btn ghost" data-act="cancel-flatten">Cancel</button></div>
+          </div>
+          <label class="field" data-mode="measure"><span>Straighten <output id="angleOut" for="angle">0.0&deg;</output></span><input id="angle" type="range" min="-15" max="15" step="0.1" value="0"></label>
+          <div class="readout" id="readout" data-mode="measure"></div>
+          <button class="btn primary wide" id="saveCentering" data-act="save-centering" data-mode="measure">Save centering</button>
         </div>
         <div id="ceiling"></div>
       </section>

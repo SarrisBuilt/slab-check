@@ -32,10 +32,27 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** Two borders as shares of their sum, one decimal, always adding up to 100. */
 const split = (a, b) => { const first = round1((a / (a + b)) * 100); return [first, round1(100 - first)]; };
 
+/** The card's corners in a photo taken at an angle, as [x, y] shares of the photo. In this order they go around the card clockwise. */
+export const CORNER_KEYS = ['tl', 'tr', 'br', 'bl'];
+const MIN_TURN = 0.005, MIN_AREA = 0.01;
+/** True for a clockwise, bulging-out shape with no corner nearly flat: anything else has no usable flat picture. */
+export function isValidCorners(corners) {
+  if (!isObject(corners)) return false;
+  const points = CORNER_KEYS.map((k) => corners[k]);
+  if (!points.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1))) return false;
+  // Twice the area of the triangle at each corner; positive is clockwise, because y grows downward.
+  const turns = points.map((a, i) => { const b = points[(i + 1) % 4], c = points[(i + 2) % 4]; return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); });
+  return turns.every((t) => t >= MIN_TURN) && (turns[0] + turns[2]) / 2 >= MIN_AREA;
+}
+export function readCorners(corners, bad) {
+  if (!isValidCorners(corners)) bad('the four corners must go around the card clockwise, without crossing, folding in or lying too close together');
+  return Object.fromEntries(CORNER_KEYS.map((k) => [k, [...corners[k]]]));
+}
+
 function readFace(face, name) {
   const bad = (why) => { throw new RangeError(`The ${name} centering guides are not valid: ${why}.`); };
   if (!isObject(face) || !isObject(face.outer) || !isObject(face.inner)) bad('both the card edges and the printed borders are needed');
-  const { photo_id, rotation_deg, outer, inner } = face;
+  const { photo_id, rotation_deg, outer, inner, corners } = face;
   if (photo_id !== undefined && (typeof photo_id !== 'string' || !photo_id)) bad('the photo id must be text');
   if (!Number.isFinite(rotation_deg) || Math.abs(rotation_deg) > MAX_ROTATION) bad(`the rotation must be from -${MAX_ROTATION} to ${MAX_ROTATION} degrees`);
   const pick = (box) => Object.fromEntries(['left', 'right', 'top', 'bottom'].map((k) => {
@@ -46,10 +63,10 @@ function readFace(face, name) {
   if (i.left >= i.right || i.top >= i.bottom) bad('the printed borders cross each other');
   // The tiny allowance is for decimals that do not survive a round trip, never for a border of zero.
   if ([i.left - o.left, o.right - i.right, i.top - o.top, o.bottom - i.bottom].some((w) => w < MIN_BORDER - 1e-9)) bad('the printed borders must sit inside the card edges');
-  return { ...(photo_id && { photo_id }), rotation_deg, outer: o, inner: i };
+  return { ...(photo_id && { photo_id }), rotation_deg, outer: o, inner: i, ...(corners !== undefined && { corners: readCorners(corners, bad) }) };
 }
 
-/** The centering object in the form it is stored; photo_id says which photo a face was measured on. Throws a RangeError that says what is wrong with it. */
+/** The centering object in the form it is stored; photo_id says which photo a face was measured on, and with corners its guides are shares of the flattened picture. Throws a RangeError that says what is wrong with it. */
 export function readCentering(value) {
   if (!isObject(value) || !['unmeasured', 'borderless', 'measured'].includes(value.mode)) throw new RangeError('The centering mode must be unmeasured, borderless or measured.');
   if (value.mode !== 'measured') return { mode: value.mode };

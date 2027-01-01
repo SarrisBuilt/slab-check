@@ -38,7 +38,7 @@ test('password: 8 wrong tries from one address in 15 minutes, 60 from everywhere
 });
 test('signed out: the page loads, nothing else does; signing in and out over HTTP', async (t) => {
   const a = await serve(t, { password: PASSWORD }), get = (u) => a.call('GET', u); assert.deepEqual((await get('/api/auth/status')).body, { auth_required: true, authenticated: false });
-  for (const u of ['/', '/app.js', '/centering.js', '/saves.js', '/status.js', '/psa.mjs', '/styles.css', '/healthz']) assert.equal((await get(u)).status, 200, u);
+  for (const u of ['/', '/app.js', '/centering.js', '/perspective.js', '/saves.js', '/status.js', '/psa.mjs', '/styles.css', '/healthz']) assert.equal((await get(u)).status, 200, u);
   for (const [m, u] of [['GET', '/api/state'], ['GET', '/api/cards/x'], ['GET', '/media/photos/x'], ['POST', '/api/cards'], ['PATCH', '/api/cards/x'], ['DELETE', '/api/cards/x'], ['POST', '/api/cards/x/photos'], ['DELETE', '/api/cards/x/photos/y'], ['POST', '/api/cards/x/evaluate'], ['GET', '/api/nothing']]) { const r = await a.call(m, u); assert.deepEqual([r.status, r.body.code], [401, 'auth'], `${m} ${u}`); }
   const no = await a.call('POST', '/api/auth/login', { password: 'nope' }); assert.deepEqual([no.status, no.headers.get('set-cookie')], [401, null]); assert.equal((await a.call('POST', '/api/auth/login', { password: PASSWORD }, { Origin: 'http://evil.com' })).status, 403); assert.equal((await a.call('POST', '/api/auth/login', { password: 'x'.repeat(5000) })).status, 413);
   assert.equal((await a.call('POST', '/api/auth/login', { password: PASSWORD })).status, 200); const c = await a.readyCard(), photo = c.photos[0].url; assert.equal((await get(photo)).status, 200);

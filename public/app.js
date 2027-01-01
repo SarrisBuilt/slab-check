@@ -1,6 +1,6 @@
 // Slab Check in the browser. One state from the server, redrawn piece by piece only where it changed.
 import { MAX_PHOTOS, guidanceFor, measureFace } from '/psa.mjs';
-import { GUIDES, createRuler } from '/centering.js';
+import { BAD_CORNERS, GUIDES, createRuler } from '/centering.js';
 import { createSaves } from '/saves.js';
 import { AI_BADGE, MODEL_EXAMPLE, billingNote, customNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '/status.js';
 
@@ -150,11 +150,12 @@ function drawPhotos() {
 }
 
 // ---- centering ----
-const ruler = createRuler({ canvas: $('#canvas'), loupe: $('#loupe'), onChange(moved) { if (moved) ui.drafts.set(ruler.photoId, ruler.value()); if (ui.shown) drawReadout(); } }); // the card may have been closed under a held pointer
+// A draft is { face, needsMeasure }. Nothing is drawn when the card was closed under a held pointer.
+const ruler = createRuler({ canvas: $('#canvas'), loupe: $('#loupe'), onChange(moved) { if (moved) ui.drafts.set(ruler.photoId, { face: ruler.value(), needsMeasure: ruler.needsMeasure }); if (ui.shown) drawReadout(); } });
 put($('#guide'), GUIDES.map((g) => `<option value="${g.key}">${g.name}</option>`).join(''));
 const facePhoto = () => card?.photos.find((p) => p.slot === ui.face);
 /** The guides of the side on screen: moved by hand, else saved, else none. */
-const currentFace = () => ui.drafts.get(ui.shown) ?? card.centering[ui.face] ?? null;
+const currentFace = () => ui.drafts.get(ui.shown)?.face ?? card.centering[ui.face] ?? null;
 
 function drawRuler() {
   const photo = facePhoto(), borderless = card.centering.mode === 'borderless', show = !!photo && !borderless;
@@ -166,26 +167,44 @@ function drawRuler() {
   $('#ruler').hidden = !show;
   if (!show) ui.shown = null;
   else if (ui.shown !== photo.id) {
-    const id = ui.shown = photo.id;
+    const id = ui.shown = photo.id, draft = ui.drafts.get(id);
     $('#readout').replaceChildren(); drawn.delete($('#readout'));
-    ruler.load(id, photo.url, card.centering[ui.face], ui.drafts.get(id)).then(() => { if (ui.shown === id) drawReadout(); }).catch(() => { if (ui.shown === id) toast('That photo could not be opened in the ruler.', true); });
+    ruler.load(id, photo.url, card.centering[ui.face], draft?.face, draft?.needsMeasure).then(() => { if (ui.shown === id) drawReadout(); }).catch(() => { if (ui.shown === id) toast('That photo could not be opened in the ruler.', true); });
   }
-  if (show) drawReadout();
+  if (show) drawReadout(); else $('#rulerHint').hidden = false;
   drawCeiling();
 }
 function drawReadout() {
   const ready = ui.shown !== null && ruler.photoId === ui.shown; // the photo asked for is the one on screen
-  if (ready) ruler.sync(ui.shown, card.centering[ui.face], ui.drafts.get(ui.shown));
-  for (const el of $$('.controls button, .controls select, .controls input')) el.disabled = !ready;
-  const face = currentFace(), moved = ui.drafts.has(ui.shown), angle = face?.rotation_deg ?? 0;
+  if (ready) ruler.sync(ui.shown, card.centering[ui.face], ui.drafts.get(ui.shown)?.face);
+  const usable = ready && !ruler.syncError;
+  for (const el of $$('#ruler :is(button, select, input)')) el.disabled = !usable;
+  drawMode();
+  const face = currentFace(), moved = ui.drafts.has(ui.shown), waiting = !!ui.drafts.get(ui.shown)?.needsMeasure, angle = face?.rotation_deg ?? 0;
   $('#guide').value = ruler.active; $('#angle').value = angle; $('#angleOut').textContent = `${angle.toFixed(1)}°`;
-  $('#saveCentering').disabled = !ready || !moved || ui.busy.has('centering');
-  $('#saveCentering').textContent = face && !moved ? 'Centering saved' : `Save ${ui.face} centering`;
+  $('#saveCentering').disabled = !usable || !moved || waiting || ui.busy.has('centering');
+  $('#saveCentering').textContent = waiting ? 'Move guides to measure' : face && !moved ? 'Centering saved' : `Save ${ui.face} centering`;
   if (!ready) return put($('#readout'), '<p class="hint">Loading the photo...</p>');
+  if (ruler.syncError) return put($('#readout'), `<p class="err" role="alert">${esc(ruler.syncError)}</p>`);
   if (!face) return put($('#readout'), '<p class="hint">Move the guides to see the ratios.</p>');
+  if (waiting) return put($('#readout'), '<p class="hint">Guides reset for the new frame. Drag the outer and inner lines onto the card to measure.</p>');
   const m = measureFace(face, ui.face);
   put($('#readout'), `<dl><div><dt>Left / right</dt><dd>${m.lr.join(' / ')}</dd></div><div><dt>Top / bottom</dt><dd>${m.tb.join(' / ')}</dd></div><div><dt>${ui.face === 'front' ? 'Front' : 'Back'} allows up to</dt><dd class="gold">PSA ${m.ceiling}${moved ? ' <small>not saved</small>' : ''}</dd></div></dl>`);
 }
+/** Measuring, or placing the corner pins: each shows only its own controls. */
+function drawMode() {
+  const { mode, isFlattened, cornersValid } = ruler, pinning = mode === 'flatten', wrong = pinning && !cornersValid;
+  for (const el of $$('#ruler [data-mode]')) el.hidden = el.dataset.mode !== mode;
+  $('#rulerHint').hidden = pinning;
+  $('#canvas').ariaLabel = pinning ? 'Card photo with a pin for each corner. Pick a corner above, then use the arrow keys.' : 'Card photo with centering guides. Pick a guide above, then use the arrow keys or the nudge buttons.';
+  $('#along').value = ruler.along;
+  for (const b of $$('[data-act=zoom]')) b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === ruler.zoom));
+  for (const b of $$('[data-act=corner]')) b.setAttribute('aria-pressed', String(b.dataset.corner === ruler.activeCorner));
+  $('#flatNote').hidden = $('#removeFlatten').hidden = !isFlattened; $('#startFlatten').textContent = isFlattened ? 'Edit flatten' : 'Flatten angled photo';
+  put($('#flattenError'), wrong ? BAD_CORNERS : ''); if (wrong) $('#applyFlatten').disabled = true;
+}
+/** The button that was pressed is hidden afterwards, so the keyboard goes on with the photo. */
+function flattenStep(step) { const out = step(); $('#canvas').focus({ preventScroll: true }); if (out?.error) toast(out.error, true); }
 function drawCeiling() {
   const r = card.centering_result;
   if (r.mode === 'borderless') return put($('#ceiling'), '');
@@ -193,9 +212,9 @@ function drawCeiling() {
     ${r.off_center_qualifier_risk ? '<b>Worse than 90/10: PSA may add an off-center (OC) qualifier.</b>' : ''} Approximate: PSA also weighs overall eye appeal.</p></div>`);
 }
 const saveCentering = () => act('centering', async () => {
-  const key = ruler.photoId, face = ui.drafts.get(key), { front, back } = card.centering; if (!face || key !== ui.shown) return;
-  await patch(ui.id, { centering: { mode: 'measured', front, back, [ui.face]: { ...face, photo_id: key } } });
-  if (JSON.stringify(ui.drafts.get(key)) === JSON.stringify(face)) ui.drafts.delete(key); // unless it was moved again meanwhile
+  const key = ruler.photoId, draft = ui.drafts.get(key), { front, back } = card.centering; if (!draft || draft.needsMeasure || key !== ui.shown) return;
+  await patch(ui.id, { centering: { mode: 'measured', front, back, [ui.face]: { ...draft.face, photo_id: key } } });
+  if (JSON.stringify(ui.drafts.get(key)) === JSON.stringify(draft)) ui.drafts.delete(key); // unless it was moved again meanwhile
   toast('Centering saved');
 });
 const setBorderless = (on) => act('centering', async () => {
@@ -388,6 +407,12 @@ const ACTIONS = {
   theme: () => { const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; setTheme(next); try { localStorage.setItem('slab-check-theme', next); } catch { /* blocked: the choice lasts until the page is reloaded */ } },
   nudge: (el) => ruler.nudge(Number(el.dataset.by)),
   'save-centering': saveCentering,
+  zoom: (el) => { ruler.setZoom(Number(el.dataset.zoom)); drawMode(); },
+  corner: (el) => { ruler.selectCorner(el.dataset.corner); drawMode(); },
+  'start-flatten': () => flattenStep(ruler.startFlatten),
+  'apply-flatten': () => flattenStep(ruler.applyFlatten),
+  'cancel-flatten': () => flattenStep(ruler.cancelFlatten),
+  'remove-flatten': () => flattenStep(ruler.removeFlatten),
   evaluate: () => { const id = ui.id, { ready, provider, model, effort } = route(); if (ready) act('evaluate', async () => { await change('POST', `/api/cards/${id}/evaluate`, { provider, model, effort }); ui.run = null; }); },
   settings: () => { ui.want = null; $('#settings').showModal(); settingsCall('subs', 'GET', '/api/ai/settings'); },
   'refresh-subs': () => settingsCall('subs', 'POST', '/api/ai/connections/refresh', {}, (out) => `Checked just now: ${out.subscriptions.filter((s) => s.connected).length} connected.`),
@@ -400,7 +425,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.pick) { const [file] = t.files; if (file) upload(t.dataset.pick, file); t.value = ''; } else if (t.id === 'borderless') setBorderless(t.checked);
   else if (t.id === 'run') { ui.run = t.value; draw(); } else if (t.dataset.pickroute) setPick(t.dataset.pickroute, t.value);
   else if (t.dataset.default) { const { provider, model } = pickRoute(state.ai, ui.want ?? {}), k = t.dataset.default; ui.want = k === 'provider' ? { provider: t.value } : k === 'model' ? { provider, model: t.value } : { provider, model, effort: t.value }; draw(); }
-  else if (t.id === 'filter') { ui.filter = t.value; draw(); } else if (t.id === 'guide') ruler.select(t.value);
+  else if (t.id === 'filter') { ui.filter = t.value; draw(); } else if (t.id === 'guide') { ruler.select(t.value); drawMode(); }
   else if (t.dataset.field) {
     const k = t.dataset.field, v = t.type === 'checkbox' ? t.checked : k === 'actual_psa_grade' ? (t.value ? Number(t.value) : null) : t.value;
     if (t.reportValidity()) saveField(ui.filled, k, v); // the card the field was filled for, even if another was opened just now
@@ -409,6 +434,7 @@ document.addEventListener('change', (e) => {
 document.addEventListener('focusout', (e) => { const k = e.target.dataset?.field, edit = k && saves.pending(ui.filled, k); if (edit && !edit.running) saveField(ui.filled, k, edit.value); });
 $('#search').addEventListener('input', (e) => { ui.query = e.target.value; drawList(); });
 $('#angle').addEventListener('input', (e) => ruler.rotate(e.target.value));
+$('#along').addEventListener('input', (e) => ruler.lookAt(Number(e.target.value)));
 for (const id of ['details', 'log']) $(`#${id}`).addEventListener('submit', (e) => { e.preventDefault(); document.activeElement.blur(); });
 $('#defaultForm').addEventListener('submit', (e) => {
   e.preventDefault(); if (e.submitter?.id === 'addModel') return addModel();

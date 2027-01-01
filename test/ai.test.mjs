@@ -159,3 +159,36 @@ test('the answer is checked field by field, and photos it made up point at nothi
   for (const v of ['severe', '', null, undefined]) bad((a) => { c(a).findings[0].severity = v; }); bad((a) => { c(a).findings[0].location = 5; }); bad((a) => { c(a).findings[0] = null; }); bad((a) => { c(a).findings = {}; }); bad((a) => { delete c(a).summary; });
   bad((a) => { delete a.pillars.surface; }); bad((a) => { a.pillars = []; }); bad((a) => { a.photo_quality.blur_detected = 'no'; }); bad((a) => { delete a.photo_quality; }); bad((a) => { a.cannot_verify = 'x'; }); bad((a) => { delete a.summary; }); for (const text of ['null', '[]', '5', '', '{']) assert.throws(() => readVision(text, []), { code: 'bad_output' });
 });
+test('the JSON is found in whatever the model says around it', () => {
+  const good = visionAnswer(), json = JSON.stringify(good), pretty = JSON.stringify(good, null, 2), fence = (s, lang = 'json') => `\`\`\`${lang}\n${s}\n\`\`\``, read = (s) => readVision(s, ['id-front']), want = read(json);
+  const draft = JSON.stringify(visionAnswer({}, { summary: 'A draft.' })), other = '{"note":"no card here"}';
+  for (const said of [
+    fence(pretty), fence(pretty, ''), fence(pretty, 'JSON'), fence(pretty, 'js'), `Here is the result:\n\n${fence(pretty)}\n\nLet me know if you need more.`, `Here it is: ${pretty}\nHope that helps!`,
+    `I used { as a mark. ${json}`, `A stray {" quote. ${json}`, `In the shape {not json}: ${json} and {done}.`, `{{${json}}}`, `Open { first. ${json} And closed } last.`, `${json} {`, `A \`\`\` too many. ${fence(json)}`,
+    `${other}\n${json}`, `${json}\n${other}\n{}`, `${fence(json)}\n${fence(other)}`, `${fence(other)}\n${json}`, `${json}\n${fence(other)}`, `${draft}\n${json}`, `${fence(draft)}\n${fence(json)}`,
+  ]) assert.deepEqual(read(said), want, said);
+  const summary = 'A "{" or } here, \\ there, {"pillars": {}} and ```json {} ``` too. \\"', odd = JSON.stringify(visionAnswer({}, { summary })); for (const said of [odd, `So: ${odd} That is {all}.`, `So:\n${fence(odd)}\nDone.`]) assert.equal(read(said).summary, summary);
+  const no = { code: 'bad_output', status: 502, message: /not valid JSON/ }; for (const said of ['not json', '', '{', '{ "pillars": ', 'Here: {"pillars": {"centering": ', 'So {this} is {it}.', fence('[1]'), fence('nope'), undefined, null, 5, {}, good]) assert.throws(() => read(said), no, String(said));
+  for (const said of ['null', '[]', '5', '"{}"', `Here: ${other}`, json.slice(0, -1), fence(json.slice(0, -20))]) assert.throws(() => read(said), { code: 'bad_output' }, said);
+});
+test('of several answers the last one counts, fenced or not, and never one from inside another', () => {
+  const json = (summary) => JSON.stringify(visionAnswer({}, { summary })), fence = (s) => `\`\`\`json\n${s}\n\`\`\``, read = (s) => readVision(s, []).summary, draft = json('Draft.'), final = json('Final.');
+  for (const [one, two] of [[fence(draft), final], [draft, fence(final)], [fence(draft), fence(final)], [draft, final], [fence('{"pillars":{}}'), final], ['{"pillars":{}}', fence(final)]]) assert.equal(read(`First: ${one}\nCorrected: ${two}\nDone.`), 'Final.', one);
+  const quoting = `Not like ${fence('{"pillars":{}}')} at all.`; assert.equal(read(`So: ${json(quoting)} Done.`), quoting);
+});
+test('a later answer that is cut off or broken is an error, never the draft before it', () => {
+  const json = (summary) => JSON.stringify(visionAnswer({}, { summary })), draft = json('Draft.'), final = json('Final.'), comma = `${final.slice(0, -1)},}`, early = final.slice(0, final.indexOf('"pillars"'));
+  for (const broken of [final.slice(0, -1), comma, early, `\`\`\`json\n${comma}\n\`\`\``]) {
+    assert.throws(() => readVision(`${draft}\nCorrected:\n${broken}`, []), { code: 'bad_output', message: /not valid JSON/ }, broken);
+    assert.equal(readVision(`${draft}\nCorrected:\n${broken}\nAgain:\n${final}`, []).summary, 'Final.', broken); // a good one after it makes up for it
+  }
+  for (const note of ['Note: ask about {other cards} too.', 'I filled in {pillars}. {', '{"note":"done"}']) assert.equal(readVision(`${final}\n${note}`, []).summary, 'Final.', note);
+});
+test('a search that had to give up is an error, never the draft it had found by then', () => {
+  const json = (summary) => JSON.stringify(visionAnswer({}, { summary })), said = (braces) => `${json('Draft.')} ${'{'.repeat(braces)}${' '.repeat(1_900_000)}${json('Final.')}`;
+  assert.ok(said(30).length < 2 * 1024 * 1024); assert.throws(() => readVision(said(30), []), { code: 'bad_output', message: /not valid JSON/ }); assert.equal(readVision(said(3), []).summary, 'Final.');
+});
+test('a flood of braces or fences does not keep the server busy', () => {
+  const at = Date.now(), size = 2 * 1024 * 1024; for (const flood of ['{', '{"a":', '{"\\"', '{}', '{x}', '```', '```json ', '"{']) assert.throws(() => readVision(`x ${flood.repeat(size / flood.length)}`, []), { code: 'bad_output' });
+  assert.throws(() => readVision(`\`\`\`json${' '.repeat(size)}`, []), { code: 'bad_output' }); assert.ok(Date.now() - at < 10_000 * SLOW, `${Date.now() - at} ms`);
+});
