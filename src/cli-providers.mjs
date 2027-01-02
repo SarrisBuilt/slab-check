@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CLI_TIMEOUT_MS, CliError, childEnv, homeOf, readRegular, runCli, systemTool } from './cli-exec.mjs';
-import { EFFORTS, MAX_MODELS, ORCHESTRATOR, badModelName } from './config.mjs';
+import { EFFORTS, MAX_MODELS, ORCHESTRATOR, badModelName, modelWords } from './config.mjs';
 import { EXT } from './files.mjs';
 import { SCHEMA, forAnthropic, jsonInstructions, photoLine } from './prompts.mjs';
 
@@ -30,7 +30,7 @@ const MESSAGES = {
   options: (ai) => `${ai.label} on this machine does not offer every option that keeps its tools and your own rules out, so nothing was sent. Update it, then try again. The server log says more.`,
   quota: (ai) => `The subscription behind ${ai.label} is at its limit for now. Try again after it resets.`,
   quota_unknown: () => 'Could not read how much of the subscription is left, so nothing was sent. Try again in a moment.',
-  model: (ai) => `${ai.label} does not offer the model "${ai.model}" on this subscription. Pick another one, or check the model names in .env.`,
+  model: (ai) => `${ai.label} does not offer ${modelWords(ai.model)} on this subscription. Pick another one, or check the model names in .env.`,
   not_found: (ai) => `${ai.label} could not be started. Install it on the machine that runs Slab Check, or set ${ai.provider.toUpperCase()}_BIN in .env.`,
   unsupported_windows_shim: (ai) => `${ai.label} is installed, but started by a .cmd file that Slab Check does not know, and those are not run. Set ${ai.provider.toUpperCase()}_BIN in .env to the full path of its .exe file, or of its Node script (.js, .mjs or .cjs), then restart Slab Check.`,
   jobs: (ai) => `${ai.label} was not started: Windows PowerShell, which keeps hold of everything it starts, did not work. A virus scanner or a company policy can block it. The server log says more.`,

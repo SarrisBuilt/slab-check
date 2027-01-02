@@ -94,7 +94,7 @@ test('prices: a run is reserved and settled at the price of the model it asks, n
     assert.deepEqual([s.model, s.status], [model, 'settled']); near(s.actual_usd, (1000 * input + 600 * output) / 1e6); assert.ok(s.est_usd > (2 * 5000 * input + 8192 * output) / 1e6, `${model}: ${s.est_usd} is too little`);
   }
   const b = setup(t, gemini, fakeFetch(() => geminiReply()), { monthlyBudgetUsd: 0.05 }); assert.equal((await failure(b.inspect({ model: 'gemini-3.8-flash' }))).code, 'budget_limit'); await b.inspect(); assert.equal(b.fetchImpl.calls.length, 1); // the limit knows the difference too
-  const c = setup(t, gemini, fakeFetch(() => errorReply(404, 'no'))), e = await failure(c.inspect({ model: 'my-own-model' })); assert.match(e.message, /"my-own-model"/);
+  const c = setup(t, gemini, fakeFetch(() => errorReply(404, 'no'))), e = await failure(c.inspect({ model: 'my-own-model' })); assert.match(e.message, /does not offer the chosen model to this key/); assert.doesNotMatch(e.message, /my-own/); // only names that are the app's own are repeated
   const free = setup(t, { ...LOCAL, AI_MODELS: 'second', AI_COST_PER_EVAL_USD: '0.02' }, fakeFetch(() => chatReply())); await free.inspect({ model: 'second' }); assert.equal(free.spend()[0].actual_usd, 0.02); // the owner's own price holds for the whole server
 });
 test('prices: every paid model the app offers by itself is on the price list', () => {

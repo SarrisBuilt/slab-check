@@ -107,9 +107,27 @@ test('AI: every model has the efforts it takes, and one to begin with', () => {
 });
 test('AI: AI_EFFORT is where a run begins, for the models that take it, and a wrong one is a mistake', () => {
   const begins = (who, more) => readAi(using(who, more)).records.map((m) => m.defaultEffort); assert.deepEqual(begins('claude', { AI_EFFORT: ' MAX ' }), ['max', 'max', null]); assert.deepEqual(begins('claude', { CLAUDE_EFFORT: 'low', AI_EFFORT: 'max' }), ['low', 'low', null]); assert.deepEqual(begins('codex', { AI_EFFORT: 'ultra' }), ['ultra', 'medium']);
-  assert.deepEqual(begins('claude', { AI_MODEL: 'haiku', AI_EFFORT: 'low' }), [null, 'low', 'low']); assert.deepEqual(begins('claude', { AI_EFFORT: 'default' }), ['default', 'default', null]); assert.deepEqual(begins('claude', { CLAUDE_EFFORT: 'default', AI_EFFORT: 'max' }), ['default', 'default', null]); assert.deepEqual(begins('codex', { CODEX_EFFORT: 'default' }), ['default', 'default']);
+  assert.deepEqual(begins('claude', { AI_MODEL: 'haiku', AI_EFFORT: 'default' }), [null, 'default', 'default']); assert.deepEqual(begins('claude', { AI_EFFORT: 'default' }), ['default', 'default', null]); assert.deepEqual(begins('claude', { CLAUDE_EFFORT: 'default', AI_EFFORT: 'max' }), ['default', 'default', null]); assert.deepEqual(begins('codex', { CODEX_EFFORT: 'default' }), ['default', 'default']);
   invalid(using('claude', { AI_MODEL: 'mine', AI_EFFORT: 'high' }), /^AI_EFFORT.*Use one of: default\./); assert.deepEqual(begins('codex', { AI_MODEL: 'mine', AI_EFFORT: 'high' }), ['default', 'high', 'high']); // codex may still list that one itself
-  for (const [who, AI_EFFORT] of [['claude', 'ultra'], ['gemini', 'max'], ['openai', 'max'], ['anthropic', 'xhigh'], ['codex', 'sk-not-a-level'], ['agy', 'huge']]) assert.ok(!invalid(using(who, { AI_EFFORT }), /^AI_EFFORT/).error.includes('sk-')); assert.equal(readAi(using('agy', { AI_EFFORT: 'high' })).state, 'ready');
+  for (const [who, AI_EFFORT] of [['claude', 'ultra'], ['gemini', 'max'], ['openai', 'max'], ['anthropic', 'xhigh'], ['codex', 'sk-not-a-level'], ['agy', 'huge']]) assert.ok(!invalid(using(who, { AI_EFFORT }), /^AI_EFFORT/).error.includes('sk-')); for (const AI_EFFORT of ['', 'default']) assert.equal(readAi(using('agy', { AI_EFFORT })).state, 'ready');
+});
+test('AI: an effort that the model in .env does not take turns the provider off, and says which model and which effort', () => {
+  for (const [who, model, effort, name, words] of [['anthropic', 'claude-haiku-4-5', 'high', 'AI_EFFORT', 'Leave it blank.'], ['anthropic', 'claude-haiku-4-5', 'High', 'ANTHROPIC_EFFORT', 'Leave it blank.'], ['claude', 'haiku', 'low', 'AI_EFFORT', 'Leave it blank.'], ['claude', 'haiku', 'low', 'CLAUDE_EFFORT', 'Leave it blank.'], ['claude', 'claude-haiku-4-5', 'max', 'AI_EFFORT', 'Leave it blank.'],
+    ['gemini', 'gemini-3.8-flash', 'minimal', 'GEMINI_EFFORT', 'Use one of: default, low, medium, high.'], ['codex', 'gpt-5.6-luna', 'ultra', 'AI_EFFORT', 'Use one of: default, low, medium, high, xhigh, max.'], ['agy', 'Gemini Neon (High)', 'high', 'AI_EFFORT', 'The effort is part of its name. Leave it blank.']]) {
+    const { error } = invalid(using(who, { AI_MODEL: model, [name]: effort }), new RegExp(`^${name} in \\.env asks for the effort "${effort.toLowerCase()}"`)); assert.ok(error.includes(who === 'agy' ? 'the configured model (' : `the model ${model} (`) && error.endsWith(words), error); // agy's names are not the app's own
+    for (const fine of ['', ' ', 'default']) assert.equal(readAi(using(who, { AI_MODEL: model, [name]: fine })).state, 'ready', `${model} ${fine}`);
+  }
+  // One provider with such a mistake leaves the others alone, and a model that is not the one in .env is no mistake.
+  const ai = readAll({ AI_API_PROVIDERS: 'gemini,anthropic', GEMINI_API_KEY: 'k', ANTHROPIC_API_KEY: 'k', ANTHROPIC_MODEL: 'claude-haiku-4-5', ANTHROPIC_EFFORT: 'high' }); assert.deepEqual([ai.state, ai.routes.gemini.error], ['ready', undefined]); assert.match(ai.routes.anthropic.error, /^ANTHROPIC_EFFORT/);
+  assert.equal(readAi(using('anthropic', { AI_MODELS: 'claude-haiku-4-5', AI_EFFORT: 'high' })).state, 'ready');
+});
+test('AI: a key where a model name belongs is a mistake, and no message repeats it, nor any other name that the app does not know', () => {
+  const keys = ['sk-ant-pasted-0123456789', 'AIzaPasted0123456789', 'ya29.pasted', 'eyJpasted.x.y', 'plain-pasted-key'], all = ['gemini', 'openai', 'anthropic', 'claude', 'codex', 'agy'];
+  for (const who of all) for (const key of keys) for (const [name, value] of [['AI_MODEL', key], [`${who.toUpperCase()}_MODEL`, key], ['AI_MODELS', `fine,${key}`]]) for (const AI_EFFORT of ['', 'high']) {
+    const { error } = invalid({ ...using(who, { [name]: value, AI_EFFORT }), AI_API_KEY: 'plain-pasted-key' }, new RegExp(`^${name} in \\.env has an API key where a model name belongs`)); assert.doesNotMatch(error, /pasted/i);
+  }
+  for (const who of ['gemini', 'openai', 'anthropic', 'claude', 'agy']) { const ai = readAll(using(who, { AI_MODEL: 'unheard-of-pasted', AI_EFFORT: 'high' })); assert.match(ai.error, /^AI_EFFORT in .* the configured model \(/); assert.doesNotMatch(JSON.stringify([ai.error, ai.apis]), /pasted/); } // of no known form, so it could be one
+  for (const model of ['task-sk-1', 'provider/sk-model', 'gemini-2.5-pro']) assert.equal(readAi(using('openai', { AI_MODEL: model })).state, 'ready', model);
 });
 test('AI: several at once, each with its own settings, and AI_MODEL only for the default one', () => {
   const env = { AI_API_PROVIDERS: 'openai, local', AI_SUB_PROVIDERS: 'claude-cli,codex', OPENAI_API_KEY: 'oa', GEMINI_API_KEY: 'gem', AI_BASE_URL: URL_, COMPATIBLE_MODEL: 'mine', AI_MODEL: 'opus', AI_MODELS: 'x', CODEX_MODELS: 'y', OPENAI_MODEL: 'gpt-6.2-sol', OPENAI_EFFORT: 'low' }, ai = readAll(env);
@@ -137,7 +155,11 @@ test('AI: the efforts of a model that .env adds: known by its full name, else as
 });
 test('AI: with nobody turned on in .env, AI_MODEL and the like are kept for the program they are about', () => {
   const owner = (env) => readAll(env).shared?.owner; for (const [env, who] of [[{ AI_MODEL: 'opus', AI_MODELS: 'custom-claude' }, 'claude'], [{ AI_MODEL: 'claude-opus-5-6' }, 'claude'], [{ AI_MODEL: 'Gemini Neon (High)' }, 'agy'], [{ AI_MODELS: 'mine, gpt-6-astra' }, 'codex'], [{ AI_MODEL: 'mine' }, null], [{ AI_EFFORT: 'max' }, null], [{}, null], [{ AI_MODEL: 'opus', AI_SUB_PROVIDERS: 'codex' }, undefined], [{ AI_MODEL: 'opus', GEMINI_API_KEY: 'k' }, undefined], [{ AI_MODEL: 'opus', AI_PROVIDER: 'grok' }, undefined]]) assert.equal(owner(env), who, JSON.stringify(env));
-  for (const AI_EFFORT of ['ultra', 'default', 'max', 'huge']) { const { routes, shared } = readAll({ AI_MODEL: 'opus', AI_MODELS: 'custom-claude', AI_EFFORT }); for (const r of [...Object.values(routes), ...Object.values(shared.routes)]) assert.deepEqual([r.error, r.optIn], [undefined, false], r.provider); }
+  for (const AI_EFFORT of ['ultra', 'default', 'max', 'huge']) for (const AI_MODEL of ['opus', '']) { // a mistake only for the one that it is about in the end, and then always
+    const { routes, shared } = readAll({ AI_MODEL, AI_MODELS: 'custom-claude', AI_EFFORT }), wrong = { ultra: ['agy', 'claude'], default: [], max: ['agy'], huge: ['agy', 'claude', 'codex'] }[AI_EFFORT];
+    for (const r of Object.values(routes)) assert.deepEqual([r.error, r.optIn], [undefined, false], r.provider);
+    for (const r of Object.values(shared.routes)) { assert.equal(r.optIn, false); if (wrong.includes(r.provider)) assert.match(r.error, /^AI_EFFORT in /); else assert.equal(r.error, undefined, `${r.provider} ${AI_EFFORT}`); }
+  }
   assert.match(readAll({ AI_EFFORT: 'max', CLAUDE_EFFORT: 'huge' }).shared.routes.claude.error, /^CLAUDE_EFFORT/); assert.match(readAll({ AI_MODEL: '--flag' }).shared.routes.claude.error, /^AI_MODEL/); // what is wrong for anybody still is
 });
 test('AI: what a program lists itself takes the place of the names that came with the app', () => {

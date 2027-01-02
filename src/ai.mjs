@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { CLI_TIMEOUT_MS } from './cli-exec.mjs';
 import { cliMessage } from './cli-providers.mjs';
+import { modelWords } from './config.mjs';
 import { AppError } from './errors.mjs';
 import { AS_OF, actualUsd, estimateUsd } from './pricing.mjs';
 import { SCHEMA, SCHEMA_NAME, SYSTEM, forAnthropic, jsonInstructions, photoLine, questionFor, readVision } from './prompts.mjs';
@@ -151,7 +152,7 @@ export function createVision({ routes, db, secrets = [], monthlyBudgetUsd = 10, 
   function classify({ label, provider, model }, status, said) {
     const detail = `HTTP ${status}: ${said}`;
     if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid|API key expired/i.test(said)) return fail(502, `${label} refused the API key. Check it in .env and restart.`, 'bad_key', detail);
-    if (status === 404) return fail(502, provider === 'openai-compatible' ? 'The AI server does not know this address or model. Check AI_BASE_URL, including its prefix such as /v1, and the model names in .env.' : `${label} does not offer the model "${model}" to this key. Pick another one, or check the model names in .env.`, 'bad_model', detail);
+    if (status === 404) return fail(502, provider === 'openai-compatible' ? 'The AI server does not know this address or model. Check AI_BASE_URL, including its prefix such as /v1, and the model names in .env.' : `${label} does not offer ${modelWords(model)} to this key. Pick another one, or check the model names in .env.`, 'bad_model', detail);
     if (status === 429) return fail(502, `${label} says too many requests, or no credit left. Wait a minute, then try again.`, 'rate_limit', detail);
     const why = clean(said, 200);
     return fail(502, `${label} returned an error (HTTP ${status})${why ? `: ${why}` : '.'}`, 'provider', detail);

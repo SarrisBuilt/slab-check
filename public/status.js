@@ -11,7 +11,7 @@ export function pickRoute(ai, saved) {
   if (!route) return no((provider === ai.provider || ai.state === 'disabled') && ai.error ? ai.error : 'The provider picked here is turned off or not set up any more. Pick another one, or look in Settings.');
   if (route.state !== 'ready') return no(route.error);
   const wanted = saved.model || route.model, model = route.models.find((m) => m.id === wanted); // one that was picked and is gone stays the answer too
-  if (!model) return no(`${route.label} does not offer the model "${wanted}". Pick another one.`);
+  if (!model) return no(`${route.label} does not offer the chosen model. Pick another one.`); // without its name, which could be anything that was pasted there
   const effort = [saved.effort, model.id === route.model ? route.effort : null].find((e) => model.efforts.includes(e)) ?? model.defaultEffort;
   return { ready: true, provider, route, model: model.id, effort, error: null };
 }

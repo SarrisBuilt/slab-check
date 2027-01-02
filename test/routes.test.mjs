@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../src/db.mjs';
+import { MAX_PHOTOS } from '../src/psa.mjs';
 import { AI_BADGE, MODEL_EXAMPLE, billingNote, customNote, effortName, keyRows, modelOf, pickRoute, providerOptions, statusHtml } from '../public/status.js';
 import { EMAIL, PLAY, codexSignIn, stub, usage } from '../support/cli-stubs.mjs';
 import { KEY, WINDOWS, anthropicReply, chatReply, fakeFetch, geminiReply, serve, tempDir, until, visionAnswer } from '../support/helpers.mjs';
@@ -117,14 +118,62 @@ test('AI_MODEL, AI_MODELS and AI_EFFORT reach a program that only Settings turne
   const start = async (env, order) => { const p = programs(t), a = await serve(t, { env: { ...p.env, ...env } }); assert.ok((await read(a)).subscriptions.every((s) => s.connected && !s.enabled)); for (const x of order) { const r = await save(a, { subscriptions: { [x]: true } }); assert.equal(r.status, 200, r.text); } const s = await read(a); assert.ok(s.subscriptions.every((x) => x.connected && x.hint === null)); return { p, a, ai: s.ai, offer: offer(s.ai) }; };
   const shared = { AI_MODEL: 'opus', AI_MODELS: 'custom-claude' }, one = await start(shared, ['claude']), c = await one.a.readyCard(); assert.deepEqual([one.ai.provider, one.offer], ['claude', { claude: ['ready', 'opus', 'high', 'opus,sonnet,haiku,custom-claude'] }]);
   assert.deepEqual([(await run(one.a, c)).model, (await run(one.a, c, { model: 'custom-claude' })).model], ['opus', 'custom-claude']);
-  for (const order of [['claude', 'codex', 'agy'], ['agy', 'codex', 'claude']]) for (const [AI_EFFORT, effort] of [['max', 'max'], ['default', 'default'], ['ultra', 'high'], ['', 'high']]) assert.deepEqual((await start({ ...shared, AI_EFFORT }, order)).offer, { agy: AGY, claude: ['ready', 'opus', effort, 'opus,sonnet,haiku,custom-claude'], codex: CODEX }, `${order} ${AI_EFFORT}`); // whoever was first
-  assert.deepEqual((await start({ ...shared, AI_EFFORT: 'max', CLAUDE_MODEL: 'haiku', CLAUDE_MODELS: 'mine', CLAUDE_EFFORT: 'low' }, ['claude'])).offer.claude, ['ready', 'haiku', null, 'haiku,sonnet,opus,mine']); // its own settings win
+  for (const order of [['claude', 'codex', 'agy'], ['agy', 'codex', 'claude']]) for (const [AI_EFFORT, effort] of [['max', 'max'], ['default', 'default'], ['', 'high']]) assert.deepEqual((await start({ ...shared, AI_EFFORT }, order)).offer, { agy: AGY, claude: ['ready', 'opus', effort, 'opus,sonnet,haiku,custom-claude'], codex: CODEX }, `${order} ${AI_EFFORT}`); // whoever was first
+  assert.deepEqual((await start({ ...shared, AI_EFFORT: 'max', CLAUDE_MODEL: 'sonnet', CLAUDE_MODELS: 'mine', CLAUDE_EFFORT: 'low' }, ['claude'])).offer.claude, ['ready', 'sonnet', 'low', 'sonnet,opus,haiku,mine']); // its own settings win
+  for (const env of [{ AI_MODEL: 'haiku', AI_EFFORT: 'high' }, { AI_MODEL: 'opus', CLAUDE_MODEL: 'haiku', CLAUDE_EFFORT: 'high' }]) { // an effort that its model does not take: it cannot be turned on, and nothing is asked
+    const p = programs(t), a = await serve(t, { env: { ...p.env, ...env } }), r = await save(a, { subscriptions: { claude: true } }); assert.deepEqual([r.status, r.body.code], [400, 'not_connected']); assert.match(r.body.error, /^(AI|CLAUDE)_EFFORT in \.env asks for the effort "high", which the model haiku /); assert.equal(p.claude.runs().length, 0);
+  }
   assert.deepEqual((await start({ AI_MODEL: 'gemini-neon-medium' }, CLIS)).offer, { agy: ['ready', 'Gemini Neon (Medium)', null, 'Gemini Neon (Medium),Gemini Helium (High)'], claude: CLAUDE, codex: CODEX }); assert.deepEqual((await start({ AI_MODEL: 'gemini-3.8-flash' }, ['agy'])).offer.agy, AGY); // one that agy does not have
   assert.deepEqual((await start({ AI_MODEL: 'gpt-5.6-luna', AI_EFFORT: 'xhigh' }, CLIS)).offer, { agy: AGY, claude: CLAUDE, codex: ['ready', 'gpt-5.6-luna', 'xhigh', 'gpt-5.6-luna,gpt-6-astra'] });
   // Names that say nothing go to the default in Settings, and to nobody else.
-  assert.deepEqual((await start({ AI_MODEL: 'mine', AI_EFFORT: 'max' }, ['claude', 'codex', 'agy'])).offer, { agy: AGY, claude: ['ready', 'mine', 'default', 'mine,sonnet,opus,haiku'], codex: CODEX }); assert.deepEqual((await start({ AI_MODEL: 'mine', AI_EFFORT: 'max' }, ['agy', 'claude'])).offer, { agy: AGY, claude: CLAUDE }); assert.deepEqual((await start({ AI_EFFORT: 'max' }, ['codex', 'claude'])).offer, { claude: CLAUDE, codex: ['ready', 'gpt-6-astra', 'max', CODEX[3]] });
+  assert.deepEqual((await start({ AI_MODEL: 'mine' }, ['claude', 'codex', 'agy'])).offer, { agy: AGY, claude: ['ready', 'mine', 'default', 'mine,sonnet,opus,haiku'], codex: CODEX }); assert.deepEqual((await start({ AI_MODEL: 'mine' }, ['agy', 'claude'])).offer, { agy: AGY, claude: CLAUDE }); assert.deepEqual((await start({ AI_EFFORT: 'max' }, ['codex', 'claude'])).offer, { claude: CLAUDE, codex: ['ready', 'gpt-6-astra', 'max', CODEX[3]] });
   // With a provider in .env they are about that one, as always.
   assert.deepEqual((await start({ GEMINI_API_KEY: KEY, AI_MODEL: 'gemini-3.8-flash', CLAUDE_MODEL: 'opus' }, ['claude'])).offer.claude, ['ready', 'opus', 'high', 'opus,sonnet,haiku']);
+});
+test('an AI_EFFORT that does not fit stops a program from being turned on or made the default in Settings, and nothing of that is kept', async (t) => {
+  const serving = async (env) => { const p = programs(t), a = await serve(t, { env: { ...p.env, ...env } }); return { p, a, refused: async (body, words) => { await read(a); const before = a.db.allSettings(), r = await save(a, body); assert.equal(r.status, 400, r.text); assert.match(r.body.error, words); assert.deepEqual([a.db.allSettings(), p.asked()], [before, [0, 0, 0]]); } }; }, on = (x) => ({ subscriptions: { [x]: true } });
+  for (const [who, env, words] of [['agy', { AI_MODEL: 'Gemini Neon (High)', AI_EFFORT: 'not-a-level' }, /^AI_EFFORT in \.env has an effort that the configured model \(Antigravity CLI\) does not take/], ['agy', { AI_MODEL: 'gemini-3.8-flash', AI_EFFORT: 'high' }, /^AI_EFFORT .*part of its name/], ['agy', { AI_EFFORT: 'high' }, /^AI_EFFORT .*part of its name/],
+    ['claude', { CLAUDE_MODEL: 'haiku', AI_EFFORT: 'high' }, /^AI_EFFORT in \.env asks for the effort "high", which the model haiku \(Claude CLI\) does not take/], ['claude', { AI_MODEL: 'mine', AI_EFFORT: 'max' }, /^AI_EFFORT .*the configured model/], ['claude', { AI_MODELS: 'custom-claude', AI_EFFORT: 'ultra' }, /^AI_EFFORT .*the model sonnet/], ['codex', { CODEX_MODEL: 'gpt-5.6-luna', AI_EFFORT: 'ultra' }, /^AI_EFFORT .*the model gpt-5\.6-luna/]]) {
+    const x = await serving(env); await x.refused(on(who), words); await x.refused({ ...on(who), default: { provider: who } }, words); assert.deepEqual([(await state(x.a)).routes, toggles(await read(x.a))[who]], [[], false]);
+    const { AI_EFFORT, ...rest } = env, fine = await serving(rest); assert.equal((await save(fine.a, on(who))).status, 200, who); assert.equal((await state(fine.a)).state, 'ready'); // the effort was the only thing wrong
+  }
+  // It is about the default. One that is on next to it has its own settings, until it is made the default itself.
+  const { a, refused } = await serving({ AI_EFFORT: 'max', CLAUDE_MODEL: 'haiku' }); for (const x of ['codex', 'claude', 'agy']) assert.equal((await save(a, on(x))).status, 200, x);
+  for (const provider of ['claude', 'agy']) await refused({ default: { provider } }, /^AI_EFFORT in /); const s = await state(a); assert.deepEqual([s.state, s.provider, s.effort], ['ready', 'codex', 'max']);
+  // Kept by an earlier version: paused now, and it says why.
+  const dataDir = tempDir(t), p = programs(t), old = await serve(t, { dataDir, env: p.env }); assert.equal((await save(old, on('claude'))).status, 200);
+  const b = await serve(t, { dataDir, env: { ...p.env, CLAUDE_MODEL: 'haiku', AI_EFFORT: 'high' } }), c = await b.readyCard(), later = await state(b); assert.deepEqual([later.state, later.provider], ['invalid', 'claude']); assert.match(later.error, /^AI_EFFORT in /); assert.equal((await b.evaluate(c.id)).status, 503); assert.deepEqual(p.asked(), [0, 0, 0]);
+});
+test('a key that was pasted into a model setting never reaches the browser', async (t) => {
+  const PASTED = 'sk-synthetic-pasted-0123456789', clean = async (a, subs = []) => { for (const x of subs) { const r = await save(a, { subscriptions: { [x]: true } }); assert.doesNotMatch(r.text, /pasted/i); } const c = await a.readyCard(); for (const r of [await a.call('GET', '/api/state'), await a.call('GET', '/api/ai/settings'), await a.call('POST', '/api/ai/connections/refresh', {}), await a.evaluate(c.id)]) assert.doesNotMatch(r.text, /pasted/i); };
+  for (const AI_EFFORT of ['high', '']) {
+    for (const env of [{ GEMINI_API_KEY: PASTED }, { OPENAI_API_KEY: 'pasted-of-no-known-form', AI_MODEL: 'pasted-of-no-known-form' }, { ANTHROPIC_API_KEY: KEY }, { AI_BASE_URL: 'http://127.0.0.1:1/v1' }, { AI_PROVIDER: 'claude' }, { AI_PROVIDER: 'codex' }, { AI_PROVIDER: 'agy' }]) { const p = programs(t), a = await serve(t, { env: { ...p.env, AI_MODEL: PASTED, AI_EFFORT, ...env } }); await clean(a); assert.equal((await state(a)).state, 'invalid'); assert.deepEqual([a.fetchImpl.calls.length, p.asked()], [0, [0, 0, 0]]); }
+    for (const env of [{ AI_MODEL: PASTED }, { AI_MODELS: PASTED }, { CLAUDE_MODEL: PASTED, CODEX_MODEL: PASTED, AGY_MODEL: PASTED }]) { const p = programs(t); await clean(await serve(t, { env: { ...p.env, ...env, AI_EFFORT } }), CLIS); }
+  }
+  const p = programs(t); await clean(await serve(t, { env: { ...p.env, GEMINI_API_KEY: KEY, AI_MODEL: 'unknown-form-pasted', AI_EFFORT: 'high' } })); // not seen to be a key, and still not repeated
+});
+test('a key that an earlier version saved as a model stays saved and is never shown, whatever became of its provider', async (t) => {
+  const PASTED = 'sk-synthetic-pasted-0123456789', ODD = 'unheard-of-pasted', GEMINI = { GEMINI_API_KEY: KEY };
+  for (const [provider, model, env, states] of [['gemini', PASTED, { ...GEMINI, AI_MODEL: PASTED }, ['invalid']], ['gemini', PASTED, GEMINI, ['paused']], ['gemini', ODD, GEMINI, ['paused']], ['gemini', 'pasted-and-set-as-key', { GEMINI_API_KEY: 'pasted-and-set-as-key' }, ['paused']], ['gemini', PASTED, { ...GEMINI, OPENAI_API_KEY: KEY, AI_PROVIDER: 'openai' }, ['paused']], ['gemini', PASTED, {}, ['paused']],
+    ['claude', PASTED, { AI_SUB_PROVIDERS: 'claude' }, ['paused']], ['claude', PASTED, { ...GEMINI, AI_MODEL: PASTED }, ['paused']], ['codex', ODD, { AI_SUB_PROVIDERS: 'codex' }, ['paused']], ['agy', ODD, { AI_SUB_PROVIDERS: 'agy' }, ['paused']], ['agy', PASTED, {}, ['paused']]]) {
+    const dataDir = tempDir(t), p = programs(t), old = await serve(t, { dataDir, env: p.env }), c = await old.readyCard(), saved = JSON.stringify({ provider, model, effort: 'default' }); old.db.setSetting('ai_default', saved); old.db.setSetting('ai_api_models:gemini', JSON.stringify([PASTED, 'mine']));
+    const a = await serve(t, { dataDir, env: { ...p.env, ...env } }), first = await a.call('GET', '/api/state'), settings = await a.call('GET', '/api/ai/settings'), after = await a.call('GET', '/api/state'), why = `${provider} ${model} ${Object.keys(env)}`;
+    for (const r of [first, settings, after, await a.evaluate(c.id), await a.evaluate(c.id, { provider, model }), await a.call('GET', `/api/cards/${c.id}`)]) assert.doesNotMatch(r.text, /pasted/i, why);
+    const { ai } = after.body; assert.deepEqual([states.includes(ai.state), ai.provider, ai.model], [true, provider, ai.state === 'invalid' ? ai.model : null], why); assert.equal(a.db.getSetting('ai_default'), saved); assert.deepEqual([a.fetchImpl.calls.length, p.asked()], [0, [0, 0, 0]]); // the choice is kept, and nobody else is asked
+    const words = statusHtml({ ai, budget: { spent_usd: 0, limit_usd: 10 } }, String); assert.doesNotMatch(words, /pasted/i); assert.match(words, /class="ai (paused|invalid)"/);
+  }
+  // A run from then is still in the history, without the key.
+  const a = await serve(t), c = await a.readyCard(), e = await run(a, c); a.db.update('evaluations', e.id, { model: PASTED }); const r = await a.call('GET', `/api/cards/${c.id}`); assert.equal(r.body.evaluations[0].model, '[hidden]'); assert.doesNotMatch(r.text, /pasted/);
+  for (const add of [PASTED, KEY]) for (const provider of ['openai', 'openai-compatible']) { const b = await serve(t, { env: { OPENAI_API_KEY: 'k', AI_BASE_URL: 'http://127.0.0.1:1/v1', COMPATIBLE_MODEL: 'own', AI_API_PROVIDERS: 'openai,local', AI_API_KEY: KEY } }), x = await save(b, { api_models: { [provider]: { add } } }); assert.equal(x.status, 400); assert.ok(!x.text.includes(add)); assert.equal(b.db.getSetting(`ai_api_models:${provider}`), undefined); }
+});
+test('a model in .env that a connected agy does not have: paused, and its name is not repeated, by the server or the page', async (t) => {
+  for (const env of [{ AI_PROVIDER: 'agy', AI_MODEL: 'unheard-of-pasted' }, { AI_SUB_PROVIDERS: 'agy', AGY_MODEL: 'unheard-of-pasted', AI_EFFORT: '' }]) {
+    const p = programs(t), a = await serve(t, { env: { ...p.env, ...env } }), c = await a.readyCard(), early = await a.call('GET', '/api/state'), settings = await a.call('GET', '/api/ai/settings'), { ai } = settings.body;
+    assert.equal(settings.body.subscriptions.find((s) => s.provider === 'agy').connected, true); assert.deepEqual([ai.state, ai.provider, ai.model, ai.routes[0].model], ['paused', 'agy', null, null]); assert.match(ai.error, /^Antigravity CLI does not offer the chosen model\. Pick another one, or check the model names in \.env\.$/); assert.ok(ai.routes[0].models.length);
+    for (const r of [early, settings, await a.call('POST', '/api/ai/connections/refresh', {}), await a.evaluate(c.id), await a.evaluate(c.id, { provider: 'agy' })]) assert.doesNotMatch(r.text, /pasted/); assert.deepEqual(p.asked(), [0, 0, 0]);
+    for (const saved of [{}, { provider: 'agy' }, { provider: 'agy', model: 'unheard-of-pasted' }]) { const pick = pickRoute(ai, saved); assert.deepEqual([pick.ready, pick.model, pick.error], [false, null, 'Antigravity CLI does not offer the chosen model. Pick another one.']); assert.doesNotMatch(statusHtml({ ai, budget: {} }, String, saved), /pasted/); }
+    assert.equal((await run(a, c, { provider: 'agy', model: ai.routes[0].models[0].id })).status, 'done'); // one that it has, picked by somebody
+  }
 });
 
 // ---- 6: what is refused ----
@@ -223,7 +272,7 @@ test('the page asks for what was picked on it, as long as that is on offer, and 
 test('a model that was picked and is gone blocks the next run, and no other one takes its place', () => {
   const esc = (s) => String(s), budget = { spent_usd: 0, limit_usd: 10 };
   for (const [saved, label] of [[{ provider: 'claude', model: 'gone', effort: 'max' }, 'Claude CLI'], [{ provider: 'gemini', model: 'gone' }, 'Gemini API'], [{ model: 'gone' }, 'Claude CLI']]) { // the last one: picked for the default provider
-    const pick = pickRoute(AI, saved), words = `${label} does not offer the model "gone". Pick another one.`; assert.deepEqual([pick.ready, pick.model, pick.effort, pick.error, pick.route.label], [false, null, null, words, label]); assert.ok(statusHtml({ ai: AI, budget }, esc, saved).includes(`<span class="ai paused">${words}</span>`));
+    const pick = pickRoute(AI, saved), words = `${label} does not offer the chosen model. Pick another one.`; assert.deepEqual([pick.ready, pick.model, pick.effort, pick.error, pick.route.label], [false, null, null, words, label]); assert.ok(statusHtml({ ai: AI, budget }, esc, saved).includes(`<span class="ai paused">${words}</span>`));
   }
   assert.equal(pickRoute(AI, { provider: 'gemini', model: 'g' }).ready, true);
 });
@@ -325,7 +374,7 @@ test('what is saved about models and cannot be read counts as nothing, and the r
 });
 test('a default that is removed pauses the app until somebody picks another one, in the same change or later', async (t) => {
   const dataDir = tempDir(t), a = await serve(t, { dataDir }), c = await a.readyCard(), use = (id) => save(a, { api_models: { gemini: { add: id } }, default: { provider: 'gemini', model: id } }); await use('mine'); const chosen = a.db.getSetting('ai_default'); await save(a, { api_models: { gemini: { add: 'other' } } });
-  const gone = await save(a, { api_models: { gemini: { remove: 'mine' } } }); assert.deepEqual([gone.status, gone.body.ai.state, gone.body.ai.model, a.db.getSetting('ai_default')], [200, 'paused', 'mine', chosen]); assert.match(gone.body.ai.error, /does not offer the model "mine"/);
+  const gone = await save(a, { api_models: { gemini: { remove: 'mine' } } }); assert.deepEqual([gone.status, gone.body.ai.state, gone.body.ai.model, a.db.getSetting('ai_default')], [200, 'paused', null, chosen]); assert.match(gone.body.ai.error, /does not offer the chosen model\./);
   for (const b of [a, await serve(t, { dataDir })]) { const ai = await state(b), r = await b.evaluate(c.id); assert.deepEqual([ai.state, pickRoute(ai, {}).ready, r.status, r.body.error, b.fetchImpl.calls.length], ['paused', false, ...NO_MODEL, 0]); }
   await use('mine'); const swap = await save(a, { api_models: { gemini: { remove: 'mine' } }, default: { provider: 'gemini', model: 'other' } }); assert.deepEqual([swap.status, swap.body.ai.state, swap.body.ai.model, SAVED(a)], [200, 'ready', 'other', '["other"]']);
   const both = await save(a, { api_models: { gemini: { remove: 'other', add: 'third' } }, default: { provider: 'gemini', model: 'third' } }); assert.deepEqual([both.status, both.body.ai.model, SAVED(a)], [200, 'third', '["third"]']);
@@ -333,7 +382,7 @@ test('a default that is removed pauses the app until somebody picks another one,
 });
 test('a model that another session removes blocks the next run here, until another one is picked', async (t) => {
   const a = await serve(t), c = await a.readyCard(), mine = { provider: 'gemini', model: 'mine' }; await save(a, { api_models: { gemini: { add: 'mine' } } }); assert.equal(pickRoute(await state(a), mine).ready, true); // what this browser remembers
-  await save(a, { api_models: { gemini: { remove: 'mine' } } }); const ai = await state(a), pick = pickRoute(ai, mine); assert.deepEqual([ai.state, pick.ready, pick.model, pick.error], ['ready', false, null, 'Gemini API does not offer the model "mine". Pick another one.']); // the default is fine, and is still not used instead
+  await save(a, { api_models: { gemini: { remove: 'mine' } } }); const ai = await state(a), pick = pickRoute(ai, mine); assert.deepEqual([ai.state, pick.ready, pick.model, pick.error], ['ready', false, null, 'Gemini API does not offer the chosen model. Pick another one.']); // the default is fine, and is still not used instead
   const stale = await a.evaluate(c.id, mine); assert.deepEqual([stale.status, stale.body.error, (await a.card(c.id)).evaluations, a.fetchImpl.calls.length], [...NO_MODEL, [], 0]); // a page that has not noticed yet
   const { ready, provider, model, effort } = pickRoute(ai, { provider: 'gemini', model: 'gemini-3.8-flash' }); assert.equal(ready, true); assert.deepEqual([(await run(a, c, { provider, model, effort })).model, a.fetchImpl.calls.length], ['gemini-3.8-flash', 1]);
 });
@@ -351,7 +400,7 @@ test('removing a model in Settings keeps what this browser picked, so the next r
   assert.deepEqual([page.route().ready, page.route().model], [true, 'mine']);
   page.removeModel(); await until(() => seen.focus);
   assert.equal(store.get('slab-check-picks'), stored); assert.deepEqual([page.ui.want, seen.drawn.at(-1)], [{ provider: 'gemini' }, { provider: 'gemini' }]); // and Settings was drawn with it
-  const pick = page.route(); assert.deepEqual([pick.ready, pick.model, pick.error], [false, null, 'Gemini API does not offer the model "mine". Pick another one.']);
+  const pick = page.route(); assert.deepEqual([pick.ready, pick.model, pick.error], [false, null, 'Gemini API does not offer the chosen model. Pick another one.']);
   assert.deepEqual([pickRoute(page.ai(), {}).ready, pickRoute(page.ai(), {}).model], [true, before.model]); // the default itself is fine, it is just not what was picked here
 });
 test('a model that comes with a default that is refused leaves nothing behind, also when nothing was saved before', async (t) => {
@@ -382,4 +431,23 @@ test('no em dash, home folder or private name in any file of the project', () =>
   // The owner of the project is named in the license and in addresses, and nowhere else.
   const owner = ['sarris', 'built'].join(''), address = new RegExp(`https://github\\.com/${owner}/[\\w.-]+|slabcheck\\.${owner}\\.com`, 'g'); assert.ok(files.includes('LICENSE'));
   for (const f of files.filter((x) => x !== 'LICENSE')) assert.ok(!textOf(f).replace(address, '').includes(owner), `${f} names the owner`);
+});
+
+test('the page: a card that is not there is said to be gone, and the photo limit is counted and explained', async () => {
+  // The page's own functions, as they are in app.js, with nothing on screen.
+  const lines = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').split(/\r?\n/);
+  const own = (name) => { const from = lines.findIndex((l) => new RegExp(`^(async )?(function|const) ${name}\\b`).test(l)); assert.ok(from >= 0, name); const to = /[;}]$/.test(lines[from]) ? from : lines.findIndex((l, i) => i > from && /^[}\]]/.test(l)); return lines.slice(from, to + 1).join('\n'); };
+  const els = {}, $ = (s) => (els[s] ??= { dataset: {}, classList: { toggle() {} } }), inputs = ['corner_closeup', 'edge_side'].map((pick) => ({ dataset: { pick }, parentElement: { classList: { toggle() {} } } })), server = { cards: [], gone: false, calls: [] };
+  const page = new Function('$', '$$', 'MAX_PHOTOS', 'server', `const document = { body: { dataset: {} }, hidden: true }, put = (el, html) => { el.innerHTML = html; }, toast = (m) => { throw new Error(m); }, locked = () => false, drawStatus = () => {}, drawList = drawStatus, drawSettings = drawStatus, drawRuler = drawStatus, drawGrade = drawStatus, fillFields = drawStatus, announce = drawStatus;
+    let state = { cards: [], ai: { state: 'ready', routes: [] } }, card = null, loaded = false, auth = { auth_required: false }, timer = 0, asking = null, again = false, offline = false, changes = 0; const ui = { id: 'x', missing: null, busy: new Set() };
+    const api = async (method, url) => { server.calls.push(url); if (url === '/api/state') return { active_jobs: 0, ai: state.ai, cards: server.cards.map((c) => ({ id: c.id })) }; const found = !server.gone && server.cards.find((c) => url === '/api/cards/' + c.id); if (!found) throw Object.assign(new Error('gone'), { status: 404 }); return found; };
+    ${['esc', 'SLOT', 'DETAIL', 'TIERS', 'TIER_NAME', 'NOT_FOUND', 'isActive', 'photoName', 'cardOr404', 'refresh', 'pickers', 'drawPhotos', 'draw'].map(own).join('\n')}
+    return { ui, draw, refresh, listed: () => state.cards };`)($, (s) => (s.startsWith('#tiles') ? inputs : []), MAX_PHOTOS, server);
+  const empty = () => $('#empty').innerHTML, photos = (n, first) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, slot: i ? 'edge_side' : first, label: '', url: '/p' })), made = (list) => ({ id: 'x', title: 'T', evaluations: [], coverage: { tier: 'baseline', missing_coverage: [] }, photos: list });
+  await page.refresh(); assert.match(empty(), /Card not found[\s\S]*data-act="back">Back to cards</); assert.equal($('#workspace').hidden, true); // not in the list
+  server.cards = [made(photos(3, 'front'))]; server.gone = true; await page.refresh(); assert.match(empty(), /Card not found/); assert.deepEqual([page.listed(), server.calls.length], [[], 3]); // in the list, and gone when it was asked for: said at once, not asked for ever
+  page.ui.missing = null; page.draw(); assert.match(empty(), /Opening/); server.gone = false; await page.refresh(); assert.deepEqual([$('#workspace').hidden, page.ui.missing], [false, null]); // still on its way, then there
+  const off = (slot) => $('#slots').innerHTML.split(`data-pick="${slot}"`)[1].split('>')[0].endsWith(' disabled'), shown = () => [/>(\d+ \/ \d+ photos)</.exec($('#coverage').innerHTML)[1], $('#photosFull').hidden, $('#photosFull').innerHTML, inputs.map((x) => x.disabled), off('front'), off('back')];
+  assert.deepEqual(shown(), ['3 / 16 photos', true, '', [false, false], false, false]);
+  server.cards = [made(photos(16, 'front'))]; await page.refresh(); assert.deepEqual(shown(), ['16 / 16 photos', false, '16-photo limit reached. Remove a photo to add another.', [true, true], false, true]); // the front can still be replaced, a back would be one too many
 });

@@ -31,7 +31,7 @@
 }
 :root{
   --ambient:radial-gradient(60rem 42rem at 0% 0%,var(--wash-a),transparent 70%),radial-gradient(60rem 46rem at 100% 100%,var(--wash-b),transparent 70%);
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
   --bar:60px;--safe:env(safe-area-inset-bottom,0px);
   --guide-outer:#38d6c4;--guide-inner:#f0c05a;--guide-casing:#0a0a0d; /* as drawn by centering.js, the same in both themes */
 }
@@ -145,6 +145,8 @@ textarea{resize:vertical;display:block}
 .coverage li{font-size:12px;color:var(--text-3)}
 .coverage li::before{content:"";display:block;height:5px;margin-bottom:6px;border-radius:99px;background:var(--bg-4)}
 .coverage .on::before{background:var(--accent)}
+.count{margin-bottom:6px;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--text-2)}
+#photosFull{margin-bottom:10px}
 .coverage [aria-current]{color:var(--text-1);font-weight:600}
 details{margin-top:6px;font-size:14px}
 summary{cursor:pointer;min-height:44px;display:list-item;padding-top:11px;font-weight:500;color:var(--accent)}

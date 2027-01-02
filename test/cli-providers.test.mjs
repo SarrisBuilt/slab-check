@@ -247,9 +247,9 @@ test('agy: a model that runs several agents is refused, whatever the list calls 
 test('the prompt itself says to use no tools, before anything else', () => {
   assert.equal(SYSTEM.split('Rules:\n')[1].split('\n')[0], '- Use no tools, commands, scripts, or file reads. Every photo is already attached directly to this message. Inspect them visually and reply immediately with one JSON object and nothing else.');
 });
-test('a picked model reaches the program, and its name is in the error when it is not offered', async (t) => {
+test('a picked model reaches the program, and the error when it is not offered repeats only a name that is the app\'s own', async (t) => {
   const agy = setup(t, 'agy', { models: [{ name: 'Gemini Helium (High)', modelId: 'gemini-helium-high' }, { name: 'Gemini Neon (Medium)', modelId: 'gemini-neon-medium' }] }); await agy.inspect({ model: 'Gemini Neon (Medium)' }); assert.equal(asked(agy).find((m) => m.method === 'session/set_model').params.modelId, 'gemini-neon-medium');
-  assert.match((await failure(agy.inspect({ model: 'Gemini Carbon (Medium)' }))).message, /"Gemini Carbon \(Medium\)"/);
+  assert.match((await failure(agy.inspect({ model: 'Gemini Carbon (Medium)' }))).message, /does not offer the chosen model on/); const none = setup(t, 'agy', { models: [{ name: 'Gemini Neon (Medium)', modelId: 'gemini-neon-medium' }] }); assert.match((await failure(none.inspect({ model: 'Gemini Helium (High)' }))).message, /the model "Gemini Helium \(High\)"/);
   for (const [who, flag, model] of [['claude', '--model', 'opus'], ['codex', '-m', 'gpt-5.6-luna']]) { const a = setup(t, who); await a.inspect({ model }); const [{ args }] = a.cli.runs(); assert.equal(args[args.indexOf(flag) + 1], model); }
 });
 test('agy: the answer is found whichever message it is in, and a bad end goes by the last one', async (t) => {

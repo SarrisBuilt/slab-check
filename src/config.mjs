@@ -63,7 +63,15 @@ export const badModelName = (m, isProgram) => typeof m !== 'string' || !m || m.l
  * The rule for a model that somebody adds in Settings, over HTTP only. It is stricter than the one for .env: nothing that could turn an address into another
  * one. For gemini the name is a part of the address, so it has to be one plain piece of it. Others need / and :, as in provider/model and model:tag.
  */
-export const badApiModelName = (provider, m) => badModelName(m, true) || /[\s?#%]|\.\./.test(m) || (provider === 'gemini' && (m === '.' || !/^[A-Za-z0-9._-]+$/.test(m)));
+export const badApiModelName = (provider, m) => badModelName(m, true) || KEY_SHAPE.test(m) || /[\s?#%]|\.\./.test(m) || (provider === 'gemini' && (m === '.' || !/^[A-Za-z0-9._-]+$/.test(m)));
+/** Names that came with the app, so they can be repeated in a message. Any other one could be something else that was pasted into the wrong line. */
+const CATALOG = new Set(Object.values(PROVIDERS).flatMap((p) => [p.model, ...Object.keys(p.models)]).filter(Boolean));
+export const isKnownModel = (m) => CATALOG.has(m);
+/** A model in a message: by its name only when that is one of the app's own. */
+export const modelWords = (m) => (isKnownModel(m) ? `the model "${m}"` : 'the chosen model');
+const KEY_SHAPE = /^(?:sk-|AIza|ya29\.|eyJ)/;
+/** Is it an API key that ended up where a model name belongs? By its look, or because it is one of the keys in .env. */
+export const looksLikeKey = (m, secrets) => KEY_SHAPE.test(m) || secrets.includes(m);
 const ALIASES = { compatible: 'openai-compatible', local: 'openai-compatible', antigravity: 'agy', 'claude-cli': 'claude', 'codex-cli': 'codex' };
 const OUTPUT_MODES = ['auto', 'json_schema', 'json_object', 'prompt'];
 const KEY_SETTINGS = ['GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_API_KEY'];
@@ -110,8 +118,8 @@ export function defaultModel(route, found) {
 }
 
 /**
- * One provider's settings. isMain: AI_MODEL, AI_MODELS and AI_EFFORT are about this one. unsaid: nobody said so in .env, so an AI_EFFORT that does not fit is
- * left out instead of being a mistake, and so is an AI_MODEL that agy does not have. A mistake is in `error`, and only this provider is off then.
+ * One provider's settings. isMain: AI_MODEL, AI_MODELS and AI_EFFORT are about this one. unsaid: nobody said so in .env, so an AI_MODEL
+ * that agy does not have is left out. An effort that does not fit is always a mistake. A mistake is in `error`, and only this provider is off then.
  */
 function readRoute(provider, val, isMain, unsaid = false) {
   const { label, prefix, detect, model: standard, models: known } = PROVIDERS[provider];
@@ -123,13 +131,18 @@ function readRoute(provider, val, isMain, unsaid = false) {
   const model = read('MODEL'), extra = [...new Set(read('MODELS').split(',').map((s) => s.trim()).filter(Boolean))], effort = read('EFFORT').toLowerCase();
   if (model && badModelName(model, !detect)) return invalid(`${nameOf('MODEL')} in .env must be a model name of 120 characters or less.`);
   if (extra.some((m) => badModelName(m, !detect))) return invalid(`${nameOf('MODELS')} in .env must be model names of 120 characters or less, separated by commas.`);
+  // A model name is shown in the app, so a key must never pass for one.
+  const secrets = KEY_SETTINGS.map(val).filter(Boolean), isKey = (m) => looksLikeKey(m, secrets), pasted = isKey(model) ? 'MODEL' : extra.some(isKey) ? 'MODELS' : '';
+  if (pasted) return invalid(`${nameOf(pasted)} in .env has an API key where a model name belongs. Put the name of a model there.`);
   if (new Set([...Object.keys(known), ...(model ? [model] : []), ...extra]).size > MAX_MODELS) return invalid(`${nameOf('MODELS')} in .env makes the list too long. The app can offer ${MAX_MODELS} models in all, its own included.`);
   if (provider === 'agy' && [model, ...extra].some((m) => ORCHESTRATOR.test(m))) return invalid(`${nameOf('MODEL')} and ${nameOf('MODELS')} in .env cannot name an Orchestrator model. Those run several agents with tools, and a card is one question to one model.`);
   const custom = provider === 'agy' ? [] : read('CUSTOM_EFFORTS').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean); // agy has the effort in the name
   if (custom.some((e) => !EFFORTS.includes(e))) return invalid(`${nameOf('CUSTOM_EFFORTS')} in .env must be efforts separated by commas. Use any of: ${EFFORTS.join(', ')}.`);
   // codex may list the model itself later on, with its efforts. Until then nothing can be said against one, and it is only used if the model takes it.
   const takes = provider === 'codex' && !custom.length && !Object.hasOwn(known, model || standard) ? EFFORTS : effortsOf(provider, model || standard, custom);
-  if (effort && !(unsaid && nameOf('EFFORT') === 'AI_EFFORT') && (!EFFORTS.includes(effort) || (takes.length && !takes.includes(effort)))) return invalid(`${nameOf('EFFORT')} in .env is not an effort that the default model of ${label} takes. ${takes.length ? `Use one of: ${takes.join(', ')}.` : 'Leave it blank.'}`);
+  if (effort && (!EFFORTS.includes(effort) || (effort !== 'default' && !takes.includes(effort)))) {
+    return invalid(`${nameOf('EFFORT')} in .env ${EFFORTS.includes(effort) ? `asks for the effort "${effort}", which` : 'has an effort that'} ${CATALOG.has(model || standard) ? `the model ${model || standard}` : 'the configured model'} (${label}) does not take. ${takes.length ? `Use one of: ${takes.join(', ')}.` : `${provider === 'agy' ? 'The effort is part of its name. ' : ''}Leave it blank.`}`);
+  }
   const route = { ...base, model, extra, effort, custom, guessed: provider === 'agy' && unsaid && nameOf('MODEL') === 'AI_MODEL' };
 
   if (!detect) {

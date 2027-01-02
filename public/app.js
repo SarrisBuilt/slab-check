@@ -33,10 +33,11 @@ const TIER_NAME = Object.fromEntries(TIERS);
 const READINESS = { preliminary: 'Preliminary estimate', moderate: 'Moderate evidence', thorough_approximate: 'Thorough photos, still approximate' };
 const PILLAR = { centering: 'Centering', corners: 'Corners', edges: 'Edges', surface: 'Surface' };
 const GRADES = [10, 9, ...Array.from({ length: 15 }, (_, i) => 8.5 - i / 2)];
+const NOT_FOUND = '<h2>Card not found</h2><p>It may have been deleted, or the link is not right.</p><button class="btn" data-act="back">Back to cards</button>';
 const NO_CEILING = '<p class="hint">Nothing measured yet. Save the guides for the front, then the back, to see the centering ceiling. No AI needed.</p>';
 
 let state = { active_jobs: 0, ai: null, budget: null, cards: [] }, card = null, loaded = false, auth = null;
-const ui = { id: location.hash.slice(1), run: null, face: 'front', query: '', filter: 'all', busy: new Set(), drafts: new Map(), shown: null, measured: new Map(), filled: null, picks: null, subs: null, want: null, said: null };
+const ui = { id: location.hash.slice(1), missing: null, run: null, face: 'front', query: '', filter: 'all', busy: new Set(), drafts: new Map(), shown: null, measured: new Map(), filled: null, picks: null, subs: null, want: null, said: null };
 const locked = () => !!auth?.auth_required && !auth.authenticated;
 const isActive = (e) => e.status === 'queued' || e.status === 'running';
 const range = (r) => (r.approx_min === r.approx_max ? `${r.approx_max}` : `${r.approx_min} - ${r.approx_max}`);
@@ -57,6 +58,7 @@ async function api(method, url, body) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'That did not work. Try again.'), { status: res.status });
   return data;
 }
+const cardOr404 = (id) => api('GET', `/api/cards/${id}`).catch((e) => { if (e.status === 404) return null; throw e; });
 let timer = 0, asking = null, again = false, offline = false, changes = 0;
 /** Reads the state now and, while anything is running, again every 2 seconds. Stops when idle or hidden. */
 function refresh() {
@@ -68,13 +70,12 @@ function refresh() {
       try {
         auth ??= await api('GET', '/api/auth/status');
         if (locked()) { draw(); break; }
-        const id = ui.id, next = await api('GET', '/api/state');
-        const open = next.cards.some((c) => c.id === id) ? await api('GET', `/api/cards/${id}`) : null;
+        const id = ui.id, next = await api('GET', '/api/state'), open = next.cards.some((c) => c.id === id) ? await cardOr404(id) : null;
         if (at !== changes || id !== ui.id) { again = true; continue; } // out of date before it arrived
-        announce(open); state = next; card = open; loaded = true; offline = false; draw();
+        if (!open) next.cards = next.cards.filter((c) => c.id !== id); // deleted between the two reads
+        announce(open); state = next; card = open; ui.missing = open ? null : id; loaded = true; offline = false; draw();
       } catch (e) {
         if (locked()) break;
-        if (e.status === 404) { again = true; continue; } // deleted between the two reads
         if (!offline) toast(e.message, true); offline = true;
       }
     } while (again);
@@ -133,19 +134,20 @@ put($('#tiles'), DETAIL.map((slot) => `<div class="tile"><b>${SLOT[slot].add}</b
   <label class="field"><span class="sr">Label for ${SLOT[slot].name}</span><input data-label="${slot}" maxlength="60" placeholder="${SLOT[slot].hint}" autocomplete="off"></label><div class="row">${pickers(slot, false)}</div></div>`).join(''));
 
 function drawPhotos() {
-  const { tier, missing_coverage } = card.coverage, at = TIERS.findIndex(([t]) => t === tier), running = card.evaluations.some(isActive);
+  const { tier, missing_coverage } = card.coverage, at = TIERS.findIndex(([t]) => t === tier), running = card.evaluations.some(isActive), full = card.photos.length >= MAX_PHOTOS;
   put($('#coverage'), `<ol class="coverage" aria-label="Photo coverage: ${TIER_NAME[tier]}">${TIERS.map(([, name], i) => `<li class="${i <= at ? 'on' : ''}"${i === at ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol>
+    <p class="count">${card.photos.length} / ${MAX_PHOTOS} photos</p>
     <p class="hint">Flat photos hide a lot. Angled surface shots, side or edge shots and corner close-ups give the check more evidence, so hidden dents, gloss scratches and whitening are easier to catch. More photos do not promise a better or a narrower grade.</p>
     ${missing_coverage.length ? `<details><summary>Blind spots right now (${missing_coverage.length})</summary><ul>${missing_coverage.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></details>` : ''}`);
   $('#photosBusy').hidden = !running;
   put($('#slots'), ['front', 'back'].map((slot) => {
     const p = card.photos.find((x) => x.slot === slot), sending = ui.busy.has(`photo-${slot}`);
     return `<div class="slot"><div class="shot">${p ? `<button data-act="view" data-id="${p.id}" aria-label="View ${SLOT[slot].name}"><img src="${p.url}" alt="${SLOT[slot].name} photo"></button>` : `<span>${sending ? 'Saving...' : `${SLOT[slot].name}<small>${SLOT[slot].tip}</small>`}</span>`}</div>
-      <div class="row">${pickers(slot, running || sending)}${p ? `<button class="btn small ghost" data-act="remove-photo" data-id="${p.id}" aria-label="Remove ${SLOT[slot].name}"${running ? ' disabled' : ''}>Remove</button>` : ''}</div></div>`;
+      <div class="row">${pickers(slot, running || sending || (full && !p))}${p ? `<button class="btn small ghost" data-act="remove-photo" data-id="${p.id}" aria-label="Remove ${SLOT[slot].name}"${running ? ' disabled' : ''}>Remove</button>` : ''}</div></div>`;
   }).join(''));
   put($('#shots'), card.photos.filter((p) => DETAIL.includes(p.slot)).map((p) => `<figure><button data-act="view" data-id="${p.id}" aria-label="View ${esc(photoName(p))}"><img src="${p.url}" alt="${esc(photoName(p))}" loading="lazy"></button>
     <figcaption>${esc(photoName(p))}</figcaption><button class="btn small ghost" data-act="remove-photo" data-id="${p.id}" aria-label="Remove ${esc(photoName(p))}"${running ? ' disabled' : ''}>Remove</button></figure>`).join(''));
-  const full = card.photos.length >= MAX_PHOTOS;
+  $('#photosFull').hidden = !full; put($('#photosFull'), full ? `${MAX_PHOTOS}-photo limit reached. Remove a photo to add another.` : '');
   for (const input of $$('#tiles [data-pick]')) { input.disabled = running || full || ui.busy.has(`photo-${input.dataset.pick}`); input.parentElement.classList.toggle('off', input.disabled); }
 }
 
@@ -380,7 +382,7 @@ function draw() {
   const open = card?.id === ui.id ? card : null; document.body.dataset.view = ui.id ? 'card' : 'list';
   $('#workspace').hidden = !open; $('#empty').hidden = !!open;
   if (!open) ui.shown = null;
-  if (!open) return put($('#empty'), ui.id ? '<p>Opening...</p>' : state.cards.length ? '<p class="pick">Pick a card from the list.</p>'
+  if (!open) return put($('#empty'), ui.id ? (ui.missing === ui.id ? NOT_FOUND : '<p>Opening...</p>') : state.cards.length ? '<p class="pick">Pick a card from the list.</p>'
     : `<span class="mark"><svg aria-hidden="true"><use href="#emblem"/></svg></span><h2>Check a card before you send it in</h2>
       <ol class="flow"><li><span class="step">1</span> Snap front, back &amp; angle shots</li><li><span class="step">2</span> Measure exact borders</li><li><span class="step">3</span> Get an honest approximate range</li></ol>
       <button class="btn primary big" data-act="new">+ New Card</button>${state.ai.state === 'ready' ? '' : '<p class="hint">The centering ruler works without any AI key.</p>'}`);
@@ -388,7 +390,7 @@ function draw() {
   drawPhotos(); drawRuler(); drawGrade(); fillFields();
 }
 
-function openCard(id) { if (id === ui.id) return; document.activeElement?.blur(); ui.id = id; ui.run = null; ui.face = 'front'; if (card?.id !== id) card = null; draw(); refresh(); scrollTo(0, 0); }
+function openCard(id) { if (id === ui.id) return; document.activeElement?.blur(); ui.id = id; ui.missing = null; ui.run = null; ui.face = 'front'; if (card?.id !== id) card = null; draw(); refresh(); scrollTo(0, 0); }
 addEventListener('hashchange', () => openCard(location.hash.slice(1)));
 /** Asks before something is deleted for good. */
 function ask(text, yes) { $('#askText').textContent = text; $('#askYes').onclick = () => { $('#ask').close(); yes(); }; $('#ask').showModal(); }

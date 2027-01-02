@@ -155,6 +155,10 @@ Every model you offer has to be able to read pictures. Small local models often 
 
 ## Choose a Model
 
+All seven providers (three subscription CLIs + four HTTP API / local server options) live in one **Settings** dialog, including model, effort, and adding or removing custom API model IDs without restarting:
+
+![Slab Check AI provider Settings dialog showing all three connected subscription CLIs with toggles, all four API and local server options, active provider, model and effort pickers, and the Add a model by its ID control](docs/images/settings-ui.png)
+
 The **Provider**, **Model** and **Effort** lists above the *Run Approximate Grade* button set who inspects the card, and how hard it thinks. Provider shows when more than one is on, Effort when there is more than one to choose from. One that is on and cannot be used right now is greyed out, with the reason. Run the same card twice and compare: every result, and every entry in the evaluation history, names the model and the effort that made it.
 
 | Provider | Models | Effort |

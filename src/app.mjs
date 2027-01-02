@@ -118,7 +118,7 @@ export function createApp({ db, files, queue, routes, vision, auth, hosts, trust
   function showEvaluation(c, photos, e) {
     const snapshot = JSON.parse(e.snapshot_json);
     return {
-      id: e.id, status: e.status, provider: e.provider, provider_label: providerLabel(e.provider), model: e.model, effort: snapshot.ai?.effort ?? null, error: e.error, created_at: e.created_at, started_at: e.started_at, finished_at: e.finished_at,
+      id: e.id, status: e.status, provider: e.provider, provider_label: providerLabel(e.provider), model: routes.shownPast(e.model), effort: snapshot.ai?.effort ?? null, error: e.error, created_at: e.created_at, started_at: e.started_at, finished_at: e.finished_at,
       is_outdated: isOutdated(c, photos, snapshot), photos: snapshot.photos.map(({ id, slot, label }) => ({ id, slot, label })), result: e.result_json && JSON.parse(e.result_json),
     };
   }

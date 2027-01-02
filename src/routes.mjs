@@ -2,7 +2,7 @@
 // Nothing here ever moves a run to another provider. When the one it is meant for is off, the answer is no.
 import { CliError } from './cli-exec.mjs';
 import { cliMessage, createCli } from './cli-providers.mjs';
-import { HTTP_PROVIDERS, MAX_MODELS, SUBSCRIPTIONS, badApiModelName, defaultModel, modelsOf, providerLabel } from './config.mjs';
+import { HTTP_PROVIDERS, MAX_MODELS, SUBSCRIPTIONS, badApiModelName, defaultModel, isKnownModel, looksLikeKey, modelWords, modelsOf, providerLabel } from './config.mjs';
 import { AppError } from './errors.mjs';
 
 const FRESH_MS = 15_000, LOOK_MS = 45_000;
@@ -68,7 +68,7 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
   /** The models that were added in Settings. What cannot be read, or would not be taken today, counts as not there. */
   function savedApiModels(provider) {
     let saved = null; try { saved = JSON.parse(db.getSetting(API_MODELS(provider)) ?? 'null'); } catch { /* as if nothing was saved */ }
-    return Array.isArray(saved) ? [...new Set(saved.filter((id) => !badApiModelName(provider, id)))] : [];
+    return Array.isArray(saved) ? [...new Set(saved.filter((id) => !badApiModelName(provider, id) && !looksLikeKey(id, ai.secrets)))] : [];
   }
   const models = (provider) => modelsOf(routeOf(provider), seen.get(provider)?.models, savedApiModels(provider));
   /** The default that was saved, else the one in .env, else null. It stays the same when its provider is turned off. */
@@ -110,10 +110,12 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
   async function ready(provider) { if (isSub(provider) && isOn(provider) && !connected(provider)) await look(provider); }
 
   // ---- what the browser sees: no key, no address, no path, no account ----
+  /** A model as the browser may see it: one of the app's own, or one that is on offer. Any other name, from .env or saved, could be a key that was pasted there: null. What is saved stays as it is, and nothing takes its place. */
+  const shownModel = (provider, id) => (isKnownModel(id) || (Object.hasOwn(ai.routes, provider) && models(provider).some((m) => m.id === id)) ? id : null);
   function show(provider) {
-    const route = routeOf(provider), off = isSub(provider) && !connected(provider);
+    const route = routeOf(provider), off = isSub(provider) && !connected(provider), { model, effort } = usual(provider);
     const state = route.error ? 'invalid' : !off ? 'ready' : going.has(provider) || !seen.has(provider) ? 'checking' : 'paused';
-    return { provider, label: route.label, billing: route.billing, state, error: state === 'checking' ? `Checking ${route.label}...` : route.error ?? (off ? whyNot(provider) : null), ...usual(provider), models: off || route.error ? [] : models(provider) };
+    return { provider, label: route.label, billing: route.billing, state, error: state === 'checking' ? `Checking ${route.label}...` : route.error ?? (off ? whyNot(provider) : null), model: shownModel(provider, model), effort, models: off || route.error ? [] : models(provider) };
   }
   /** All seven, in the order of the Settings page: { provider, label, billing, blocked }. blocked says in a few words why it cannot be picked now, or is null. Those with a key have their status too. */
   const everyone = () => [
@@ -130,9 +132,9 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
     const none = { state: ai.state, provider: null, label: null, model: null, effort: null, billing: null, error: ai.error, routes };
     if (!d) return none;
     const route = routes.find((r) => r.provider === d.provider);
-    if (!route) return { ...none, state: 'paused', provider: d.provider, label: providerLabel(d.provider), model: d.model ?? null, effort: d.effort ?? null, error: offMessage(d.provider, d) };
+    if (!route) return { ...none, state: 'paused', provider: d.provider, label: providerLabel(d.provider), model: shownModel(d.provider, d.model), effort: d.effort ?? null, error: offMessage(d.provider, d) };
     const { models: offered, ...rest } = route;
-    if (route.state === 'ready' && !offered.some((m) => m.id === route.model)) return { ...rest, routes, state: 'paused', error: `${route.label} does not offer the model "${route.model}". Pick another one, or check the model names in .env.` };
+    if (route.state === 'ready' && !offered.some((m) => m.id === route.model)) return { ...rest, routes, state: 'paused', error: `${route.label} does not offer ${modelWords(route.model ?? '')}. Pick another one, or check the model names in .env.` };
     return { ...rest, routes };
   }
   /** Every program, whether it is on or not. Nothing it said about the account is in here but the name of the plan. */
@@ -156,7 +158,7 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
       keep(saved.filter((id) => id !== remove)); // when it was the default it stays that, so runs pause until somebody picks another one
     }
     if (add === undefined) return;
-    if (badApiModelName(provider, add)) throw no(`That is not a model ID this app can use. It can have 120 characters, without spaces, ?, #, % or two dots in a row, and cannot start with a dash.${provider === 'gemini' ? ' For Gemini only letters, digits, dots, dashes and underscores work.' : ''}`);
+    if (badApiModelName(provider, add) || looksLikeKey(add, ai.secrets)) throw no(`That is not a model ID this app can use. It can have 120 characters, without spaces, ?, #, % or two dots in a row, and cannot start with a dash.${provider === 'gemini' ? ' For Gemini only letters, digits, dots, dashes and underscores work.' : ''}`);
     const saved = savedApiModels(provider), offered = models(provider); if (saved.includes(add) || offered.some((m) => m.id === add)) return;
     if (offered.length >= MAX_MODELS) throw no(`The app can offer ${MAX_MODELS} models of one provider in all. Remove one first.`);
     keep([...saved, add]);
@@ -184,6 +186,8 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
       if (wanted) { const { provider, model, effort } = choose(wanted); keep({ provider, model, effort }); }
       // Written down, so that turning it off later leaves no doubt and picks nobody else. Not when .env asks for an API provider and has none: a switch alone does not say otherwise.
       else if (!had && first && !ai.named) keep({ provider: first });
+      // Being the default can make AI_MODEL and AI_EFFORT its own. When it cannot do what they ask for, nothing of this is kept.
+      for (const p of [...toggles.filter(([, on]) => on).map(([p]) => p), ...(wanted ? [wanted.provider] : [])]) if (routeOf(p).error) throw new AppError(400, routeOf(p).error, 'not_configured');
     });
   }
 
@@ -191,6 +195,8 @@ export function createRoutes({ ai, db, dataDir, env = process.env, now = Date.no
     status, settings, probeSubscriptions, update,
     /** Resolves to { mode, provider, model, effort, base_url, bin }, which never changes again. A blank provider is the default one, a blank model or effort the usual one. */
     async pick(asked = {}) { await ready(blank(asked.provider) ? standard()?.provider : asked.provider); return choose(asked); },
+    /** The model of an earlier run, which may not be on offer any more. */
+    shownPast: (model) => (looksLikeKey(model, ai.secrets) ? '[hidden]' : model),
     /** Where a provider that is on would be reached, without looking at it. null when it is off. */
     where: (provider) => (isOn(provider) ? { mode: ai.routes[provider].billing, base_url: ai.routes[provider].baseUrl, bin: ai.routes[provider].bin } : null),
     /** With its key, for the one that sends the request. */
